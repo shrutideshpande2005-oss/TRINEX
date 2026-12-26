@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import pytest
 from app.services.evidence_validator import validate_evidence_against_claim
 
 
@@ -127,3 +128,37 @@ def test_nested_list_never_silently_verified():
         control_id="DPDP-S8-5", evidence_profile="encryption", organizational_claim="All encrypted",
         claim_status="compliant", raw_bytes=b'{"assets":[{"encrypted":true},{"encrypted":false}]}', file_format="json")
     assert res["verificationStatus"] != "verified"
+
+
+@pytest.mark.parametrize(
+    ("retention", "include_region", "expected_status", "expected_check"),
+    [
+        ("not 180", False, "unverified", "warn"),
+        ("less than 180", False, "unverified", "warn"),
+        (-1, True, "contradicted", "fail"),
+        (30, True, "contradicted", "fail"),
+        (180, True, "verified", "pass"),
+        ("365 days", True, "verified", "pass"),
+    ],
+)
+def test_log_retention_requires_a_full_numeric_value(
+    retention, include_region, expected_status, expected_check
+):
+    evidence = {"log_retention_days": retention}
+    if include_region:
+        evidence["region"] = "india"
+
+    result = validate_evidence_against_claim(
+        control_id="CERT-180D",
+        evidence_profile="logging",
+        organizational_claim="Logs are retained for at least 180 days.",
+        claim_status="compliant",
+        raw_bytes=json.dumps(evidence).encode(),
+        file_format="json",
+    )
+
+    retention_check = next(
+        check for check in result["checks"] if check["check"] == "180-day log retention"
+    )
+    assert retention_check["result"] == expected_check
+    assert result["verificationStatus"] == expected_status

@@ -12,6 +12,7 @@ import {
   Check,
   Clock,
   Globe,
+  FileUp,
 } from 'lucide-react';
 import { useGovernance } from '../../store/GovernanceContext';
 import { scanIndianPii } from '../../utils/piiScanner';
@@ -44,6 +45,8 @@ export const InventoryView: React.FC = () => {
   const [payload, setPayload] = useState('');
   const [copiedMask, setCopiedMask] = useState(false);
   const [savingScan, setSavingScan] = useState(false);
+  const [uploadingScan, setUploadingScan] = useState(false);
+  const [fileScanResult, setFileScanResult] = useState<Awaited<ReturnType<typeof api.scanPiiFile>>['data'] | null>(null);
   const scanResult = useMemo(() => scanIndianPii(payload), [payload]);
 
   const handleSaveScanSummary = async () => {
@@ -61,6 +64,29 @@ export const InventoryView: React.FC = () => {
       pushToast('Scan Save Failed', err instanceof Error ? err.message : 'Error', 'crimson');
     } finally {
       setSavingScan(false);
+    }
+  };
+
+  const handleScanFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    setUploadingScan(true);
+    setFileScanResult(null);
+    try {
+      const response = await api.scanPiiFile(file);
+      setFileScanResult(response.data);
+      await refreshAll();
+      pushToast(
+        'File Scan Complete',
+        `${response.data.totalFindings} finding(s); uploaded content was not retained.`,
+        'emerald'
+      );
+    } catch (err) {
+      pushToast('File Scan Failed', err instanceof Error ? err.message : 'Error', 'crimson');
+    } finally {
+      setUploadingScan(false);
     }
   };
 
@@ -309,13 +335,27 @@ export const InventoryView: React.FC = () => {
                   Paste Raw Log, JSON, or Support Text
                 </h2>
               </div>
-              <button
-                onClick={() => setPayload(SAMPLE_PAYLOAD)}
-                className="font-mono text-[10px] uppercase tracking-wider text-zinc-400 hover:text-white cursor-pointer"
-              >
-                Load Sample
-              </button>
+              <div className="flex items-center gap-3">
+                <label className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-zinc-400 hover:text-white cursor-pointer">
+                  <FileUp className="h-3.5 w-3.5" />
+                  {uploadingScan ? 'Scanning...' : 'Scan CSV / JSON / TXT'}
+                  <input
+                    type="file"
+                    accept=".csv,.json,.txt,text/csv,application/json,text/plain"
+                    onChange={handleScanFileUpload}
+                    disabled={uploadingScan}
+                    className="sr-only"
+                  />
+                </label>
+                <button
+                  onClick={() => setPayload(SAMPLE_PAYLOAD)}
+                  className="font-mono text-[10px] uppercase tracking-wider text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  Load Sample
+                </button>
+              </div>
             </div>
+            <p className="mb-2 text-[10px] text-zinc-500">Maximum 5 MB. File contents are scanned in memory; only a masked summary is saved.</p>
             <textarea
               value={payload}
               onChange={(e) => setPayload(e.target.value)}
@@ -354,6 +394,36 @@ export const InventoryView: React.FC = () => {
           </SpotlightCard>
 
           <div className="lg:col-span-6 space-y-5">
+            {fileScanResult && (
+              <SpotlightCard glowColor="silver" className="p-6">
+                <div className="flex items-center justify-between mb-3">
+                  <div>
+                    <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-zinc-400">
+                      Uploaded {fileScanResult.fileType.toUpperCase()} scan
+                    </div>
+                    <h3 className="font-display text-sm font-semibold text-white">
+                      {fileScanResult.totalFindings} finding(s) · {fileScanResult.riskScore}/100 risk score
+                    </h3>
+                  </div>
+                </div>
+                {Object.entries(fileScanResult.countsByType).length > 0 && (
+                  <p className="mb-3 text-xs text-zinc-400">
+                    {Object.entries(fileScanResult.countsByType).map(([type, count]) => `${type}: ${count}`).join(' · ')}
+                  </p>
+                )}
+                <div className="space-y-2 max-h-[220px] overflow-y-auto">
+                  {fileScanResult.findings.map((finding, index) => (
+                    <div key={`${finding.type}-${index}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-xs">
+                      <span className="text-white">{finding.type}: <span className="font-mono text-emerald-300">{finding.masked}</span></span>
+                      <span className="font-mono text-zinc-400">Line {finding.line}, column {finding.column}</span>
+                    </div>
+                  ))}
+                  {fileScanResult.findings.length === 0 && (
+                    <p className="py-4 text-center text-xs text-zinc-500">No supported PII patterns detected.</p>
+                  )}
+                </div>
+              </SpotlightCard>
+            )}
             {/* Masked PETs Output */}
             <SpotlightCard glowColor="emerald" className="p-6">
               <div className="flex items-center justify-between mb-3">

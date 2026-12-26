@@ -1,0 +1,5 @@
+{
+  "ntp_servers": ["time.example.invalid"],
+  "synced": false,
+  "offset_ms": 250
+}

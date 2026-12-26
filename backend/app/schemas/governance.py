@@ -124,6 +124,28 @@ class PiiScanResultOut(ApiModel):
     rawPersisted: bool = False
 
 
+class PiiFileFindingOut(ApiModel):
+    type: str
+    masked: str
+    sensitivity: str
+    validChecksum: Optional[bool] = None
+    line: int
+    column: int
+    endLine: int
+    endColumn: int
+
+
+class PiiFileScanResultOut(ApiModel):
+    fileType: Literal["csv", "json", "txt"]
+    totalFindings: int
+    countsByType: Dict[str, int]
+    findings: List[PiiFileFindingOut]
+    riskScore: int
+    payloadSha256: str
+    summaryId: str
+    rawPersisted: bool = False
+
+
 # --- Vendors ---
 class VendorCreate(ApiModel):
     name: str = Field(..., min_length=2, max_length=200)
@@ -237,6 +259,11 @@ class DsrOut(ApiModel):
     status: str
     systemsCount: int
     note: str
+    erasureProofSha256: Optional[str] = None
+    erasureProofType: Optional[str] = None
+    erasureProofReviewer: Optional[str] = None
+    erasureProofReviewedAt: Optional[str] = None
+    erasureProofLabel: Optional[str] = None
 
 
 # --- Drift Alerts ---
@@ -421,6 +448,30 @@ class RegulatoryControlOut(ApiModel):
     statusReason: str
 
 
+class AssessmentControlChangeOut(ApiModel):
+    id: str
+    title: str
+    framework: str
+
+
+class AssessmentVendorRiskOut(ApiModel):
+    id: str
+    name: str
+    riskScore: int
+
+
+class AssessmentChangesOut(ApiModel):
+    hasPreviousAssessment: bool
+    currentScore: Optional[int] = None
+    previousScore: Optional[int] = None
+    scoreChange: Optional[int] = None
+    latestAssessmentAt: Optional[str] = None
+    previousAssessmentAt: Optional[str] = None
+    newlyFailed: List[AssessmentControlChangeOut] = Field(default_factory=list)
+    newlyFixed: List[AssessmentControlChangeOut] = Field(default_factory=list)
+    newVendorRisks: List[AssessmentVendorRiskOut] = Field(default_factory=list)
+
+
 class ComputedMetricsOut(ApiModel):
     hasData: bool
     overallScore: Optional[int]
@@ -429,6 +480,8 @@ class ComputedMetricsOut(ApiModel):
     defconLevel: Optional[int]
     defconLabel: str
     defconTone: Literal["crimson", "amber", "emerald", "neutral"]
+    evidenceCoverage: int
+    assessmentChanges: AssessmentChangesOut
     penaltyExposureCr: float
     openDrifts: int
     criticalDrifts: int

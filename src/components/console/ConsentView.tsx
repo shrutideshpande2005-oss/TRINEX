@@ -17,7 +17,17 @@ import clsx from 'clsx';
 const LANGS: ConsentRecord['language'][] = ['English', 'Hindi', 'Tamil', 'Marathi', 'Bengali', 'Telugu'];
 
 export const ConsentView: React.FC = () => {
-  const { consents, dsrs, patchConsent, advanceDsr, addConsent, addDsr, organization, metrics } = useGovernance();
+  const {
+    consents,
+    dsrs,
+    patchConsent,
+    advanceDsr,
+    resolveErasureDsr,
+    addConsent,
+    addDsr,
+    organization,
+    metrics,
+  } = useGovernance();
   const [previewLang, setPreviewLang] = useState<ConsentRecord['language']>('English');
   const [noticeAccepted, setNoticeAccepted] = useState<null | 'accepted' | 'withdrawn'>(null);
   const [templates, setTemplates] = useState<
@@ -32,6 +42,10 @@ export const ConsentView: React.FC = () => {
   const [dName, setDName] = useState('');
   const [dMasked, setDMasked] = useState('DP-***00');
   const [dType, setDType] = useState<'Erasure' | 'Access' | 'Correction' | 'Grievance' | 'Consent Withdrawal'>('Erasure');
+  const [proofDsrId, setProofDsrId] = useState<string | null>(null);
+  const [proofType, setProofType] = useState<'rescan' | 'deletion_record'>('rescan');
+  const [proofFile, setProofFile] = useState<File | null>(null);
+  const [proofSubmitting, setProofSubmitting] = useState(false);
 
   useEffect(() => {
     api
@@ -281,6 +295,16 @@ export const ConsentView: React.FC = () => {
                   <td className="py-3.5 px-4">
                     <div className="font-semibold text-white">{r.name}</div>
                     <div className="font-mono text-[10px] text-zinc-500">{r.principalMasked}</div>
+                    {r.erasureProofSha256 && (
+                      <div className="mt-1.5 max-w-[240px] space-y-0.5 text-[9px] text-zinc-400">
+                        <div className="font-semibold text-amber-300">{r.erasureProofLabel}</div>
+                        <div className="break-all font-mono">SHA-256: {r.erasureProofSha256}</div>
+                        <div>
+                          Reviewer: {r.erasureProofReviewer} ·{' '}
+                          {r.erasureProofType === 'rescan' ? 'Re-scan result' : 'Deletion record'}
+                        </div>
+                      </div>
+                    )}
                   </td>
                   <td className="py-3.5 px-4">
                     <span className="rounded border border-white/12 bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] text-zinc-200">
@@ -320,14 +344,24 @@ export const ConsentView: React.FC = () => {
                   <td className="py-3.5 pl-4 text-right">
                     {r.status === 'resolved' ? (
                       <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[#34d399]">
-                        <CheckCircle2 className="h-3.5 w-3.5" /> Receipt Sent
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        {r.type === 'Erasure' ? 'Proof recorded' : 'Resolved'}
                       </span>
                     ) : (
                       <button
-                        onClick={() => advanceDsr(r.id)}
+                        onClick={() => {
+                          if (r.type === 'Erasure' && r.status === 'cascading') {
+                            setProofDsrId(r.id);
+                            setProofType('rescan');
+                            setProofFile(null);
+                          } else {
+                            void advanceDsr(r.id);
+                          }
+                        }}
                         className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.05] px-3 py-1.5 text-[11px] font-medium text-white hover:border-[#10b981]/50 hover:text-[#34d399] transition cursor-pointer"
                       >
-                        Advance <ArrowRight className="h-3 w-3" />
+                        {r.type === 'Erasure' && r.status === 'cascading' ? 'Resolve with proof' : 'Advance'}
+                        <ArrowRight className="h-3 w-3" />
                       </button>
                     )}
                   </td>
@@ -435,6 +469,67 @@ export const ConsentView: React.FC = () => {
           </select>
           <button type="submit" className="w-full rounded-xl bg-[#ef233c] py-2.5 text-xs font-semibold text-white cursor-pointer">
             Create DSR Ticket
+          </button>
+        </form>
+      </SlideDrawer>
+
+      <SlideDrawer
+        open={Boolean(proofDsrId)}
+        onClose={() => {
+          if (!proofSubmitting) {
+            setProofDsrId(null);
+            setProofFile(null);
+          }
+        }}
+        title="Resolve Erasure Request with Proof"
+      >
+        <form
+          className="space-y-4"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!proofDsrId || !proofFile) return;
+            setProofSubmitting(true);
+            try {
+              await resolveErasureDsr(proofDsrId, proofType, proofFile);
+              setProofDsrId(null);
+              setProofFile(null);
+            } finally {
+              setProofSubmitting(false);
+            }
+          }}
+        >
+          <label className="block space-y-1.5 text-xs text-zinc-300">
+            Proof type
+            <select
+              value={proofType}
+              onChange={(e) => setProofType(e.target.value as 'rescan' | 'deletion_record')}
+              className="w-full rounded-xl border border-white/12 bg-[#0b0b11] px-3 py-2.5 text-xs text-white outline-none"
+            >
+              <option value="rescan">Uploaded re-scan result</option>
+              <option value="deletion_record">Deletion record</option>
+            </select>
+          </label>
+          <label className="block space-y-1.5 text-xs text-zinc-300">
+            Sanitized proof file (max 5 MB)
+            <input
+              required
+              type="file"
+              accept=".json,.csv,.yaml,.yml,.ini,.conf,.toml,.txt"
+              onChange={(e) => setProofFile(e.target.files?.[0] || null)}
+              className="w-full text-xs text-zinc-300 file:mr-3 file:rounded-lg file:border-0 file:bg-white/10 file:px-3 file:py-2 file:text-xs file:text-white"
+            />
+          </label>
+          <p className="text-[11px] leading-relaxed text-zinc-400">
+            Upload a sanitized re-scan summary or deletion record. Do not include raw personal data.
+            Only the SHA-256 fingerprint and reviewer are saved; uploaded bytes are not retained.
+            This is self-submitted evidence, not independent verification.
+          </p>
+          <button
+            type="submit"
+            disabled={!proofFile || proofSubmitting}
+            className="w-full rounded-xl bg-[#1d5c85] py-2.5 text-xs font-semibold text-white disabled:opacity-40"
+          >
+            {proofSubmitting ? 'Recording proof…' : 'Upload proof and resolve'}
           </button>
         </form>
       </SlideDrawer>

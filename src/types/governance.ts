@@ -114,6 +114,11 @@ export interface DsrRequest {
   status: 'pending' | 'in_progress' | 'cascading' | 'resolved';
   systemsCount: number;
   note: string;
+  erasureProofSha256?: string | null;
+  erasureProofType?: 'rescan' | 'deletion_record' | null;
+  erasureProofReviewer?: string | null;
+  erasureProofReviewedAt?: string | null;
+  erasureProofLabel?: string | null;
 }
 
 export interface ConsentRecord {
@@ -308,6 +313,30 @@ export interface AuditLogEntry {
   createdAt: string;
 }
 
+export interface AssessmentControlChange {
+  id: string;
+  title: string;
+  framework: string;
+}
+
+export interface AssessmentVendorRisk {
+  id: string;
+  name: string;
+  riskScore: number;
+}
+
+export interface AssessmentChanges {
+  hasPreviousAssessment: boolean;
+  currentScore: number | null;
+  previousScore: number | null;
+  scoreChange: number | null;
+  latestAssessmentAt: string | null;
+  previousAssessmentAt: string | null;
+  newlyFailed: AssessmentControlChange[];
+  newlyFixed: AssessmentControlChange[];
+  newVendorRisks: AssessmentVendorRisk[];
+}
+
 export interface ComputedMetrics {
   hasData: boolean;
   overallScore: number | null;
@@ -316,6 +345,8 @@ export interface ComputedMetrics {
   defconLevel: 1 | 2 | 3 | 4 | 5 | null;
   defconLabel: string;
   defconTone: 'crimson' | 'amber' | 'emerald' | 'neutral';
+  evidenceCoverage: number;
+  assessmentChanges: AssessmentChanges;
   penaltyExposureCr: number;
   openDrifts: number;
   criticalDrifts: number;

@@ -1,0 +1,5 @@
+{
+  "ntp_servers": ["samay1.nic.in", "time.nplindia.org"],
+  "synced": true,
+  "offset_ms": 8
+}

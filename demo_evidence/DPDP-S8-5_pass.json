@@ -1,0 +1,6 @@
+{
+  "encrypted": true,
+  "sse_algorithm": "aws:kms",
+  "tls_version": "1.3",
+  "public_access_blocked": true
+}

@@ -5,7 +5,7 @@ import json
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-from sqlalchemy import select
+from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from app.core.ids import iso_utc, new_id, utcnow
@@ -22,6 +22,8 @@ from app.db.models import (
     Vendor,
 )
 from app.schemas.common import METRIC_DISCLAIMER
+
+CRITICAL_CONTROL_WEIGHT = 12
 
 
 def compute_vendor_risk(v: Vendor) -> int:
@@ -54,6 +56,8 @@ def compute_org_metrics(db: Session, org_id: str) -> Dict[str, Any]:
     incidents = list(db.scalars(select(Incident).where(Incident.org_id == org_id)))
     edges = list(db.scalars(select(FlowEdge).where(FlowEdge.org_id == org_id)))
     assessments = list(db.scalars(select(ControlAssessment).where(ControlAssessment.org_id == org_id)))
+    controls = list(db.scalars(select(RegulatoryControl)))
+    assessment_by_control = {assessment.control_id: assessment for assessment in assessments}
 
     open_drifts_list = [d for d in drifts if not d.resolved and not d.is_simulated]
     open_drifts = len(open_drifts_list)
@@ -80,9 +84,36 @@ def compute_org_metrics(db: Session, org_id: str) -> Dict[str, Any]:
         "unverified": 0,
         "not_applicable": 0,
     }
-    for ca in assessments:
-        if ca.verification_status in claim_summary:
-            claim_summary[ca.verification_status] += 1
+    status_points = {
+        "verified": 1.0,
+        "partially_verified": 0.5,
+        "unverified": 0.0,
+        "contradicted": 0.0,
+    }
+    framework_weights = {"DPDP 2023": 0.0, "CERT-In 2022": 0.0}
+    framework_points = {"DPDP 2023": 0.0, "CERT-In 2022": 0.0}
+    framework_coverage = {"DPDP 2023": 0.0, "CERT-In 2022": 0.0}
+    critical_contradiction = False
+
+    for ctrl in controls:
+        assessment = assessment_by_control.get(ctrl.id)
+        status = assessment.verification_status if assessment else "unverified"
+        if status not in claim_summary:
+            status = "unverified"
+        claim_summary[status] += 1
+
+        if status == "not_applicable":
+            continue
+
+        weight = max(0, ctrl.weight)
+        framework_weights[ctrl.framework] = framework_weights.get(ctrl.framework, 0.0) + weight
+        framework_points[ctrl.framework] = framework_points.get(ctrl.framework, 0.0) + (
+            weight * status_points.get(status, 0.0)
+        )
+        if assessment and status != "unverified":
+            framework_coverage[ctrl.framework] = framework_coverage.get(ctrl.framework, 0.0) + weight
+        if status == "contradicted" and weight >= CRITICAL_CONTROL_WEIGHT:
+            critical_contradiction = True
 
     has_data = any(
         [
@@ -93,7 +124,7 @@ def compute_org_metrics(db: Session, org_id: str) -> Dict[str, Any]:
             consents,
             incidents,
             edges,
-            any(ca.verification_status != "unverified" or ca.organizational_claim for ca in assessments),
+            assessments,
         ]
     )
 
@@ -121,8 +152,9 @@ def compute_org_metrics(db: Session, org_id: str) -> Dict[str, Any]:
             "dpdpScore": None,
             "certInScore": None,
             "defconLevel": None,
-            "defconLabel": "NOT ASSESSED",
+            "defconLabel": "Not assessed",
             "defconTone": "neutral",
+            "evidenceCoverage": 0,
             "penaltyExposureCr": 0.0,
             "openDrifts": 0,
             "criticalDrifts": 0,
@@ -144,29 +176,51 @@ def compute_org_metrics(db: Session, org_id: str) -> Dict[str, Any]:
             "disclaimer": METRIC_DISCLAIMER,
         }
 
-    dpdp_drifts = sum(1 for d in open_drifts_list if d.framework == "DPDP 2023")
-    cert_drifts = sum(1 for d in open_drifts_list if d.framework == "CERT-In 2022")
+    contradicted_evidence_ids = {
+        assessment.latest_evidence_id
+        for assessment in assessments
+        if assessment.verification_status == "contradicted" and assessment.latest_evidence_id
+    }
+    score_drifts = [d for d in open_drifts_list if d.linked_evidence_id not in contradicted_evidence_ids]
+    dpdp_drifts = sum(1 for d in score_drifts if d.framework == "DPDP 2023")
+    cert_drifts = sum(1 for d in score_drifts if d.framework == "CERT-In 2022")
 
-    dpdp_score = 98.0
-    dpdp_score -= dpdp_drifts * 6
-    dpdp_score -= unencrypted_assets * 5
-    dpdp_score -= unmapped_assets * 3.5
-    dpdp_score -= high_risk_vendors * 4.5
-    dpdp_score -= dark_patterns_count * 4.5
-    dpdp_score -= max(0, pending_dsrs - 1) * 1.5
-    dpdp_score -= min(6, unencrypted_edges) * 1
-    dpdp_score -= claim_summary["contradicted"] * 6
-    dpdp_score = max(18, min(99, round(dpdp_score)))
+    dpdp_deduction = (
+        dpdp_drifts * 6
+        + unencrypted_assets * 5
+        + unmapped_assets * 3.5
+        + high_risk_vendors * 4.5
+        + dark_patterns_count * 4.5
+        + max(0, pending_dsrs - 1) * 1.5
+        + min(6, unencrypted_edges)
+    )
+    cert_deduction = (
+        cert_drifts * 8
+        + ntp_unsynced * 4.5
+        + logs_gap * 5.5
+        + active_incidents * 6
+        + sum(1 for v in vendors if v.breach_sla_hours > 6 and not v.offboarding_flagged) * 3
+    )
 
-    cert_score = 99.0
-    cert_score -= cert_drifts * 8
-    cert_score -= ntp_unsynced * 4.5
-    cert_score -= logs_gap * 5.5
-    cert_score -= active_incidents * 6
-    cert_score -= sum(1 for v in vendors if v.breach_sla_hours > 6 and not v.offboarding_flagged) * 3
-    cert_score = max(20, min(99, round(cert_score)))
+    dpdp_weight = framework_weights.get("DPDP 2023", 0.0)
+    cert_weight = framework_weights.get("CERT-In 2022", 0.0)
+    applicable_weight = dpdp_weight + cert_weight
+    evidence_weight = sum(framework_coverage.values())
+    evidence_coverage = round(100 * evidence_weight / applicable_weight) if applicable_weight else 0
 
-    overall_score = round(dpdp_score * 0.65 + cert_score * 0.35)
+    dpdp_base = 100 * framework_points.get("DPDP 2023", 0.0) / dpdp_weight if dpdp_weight else 0.0
+    cert_base = 100 * framework_points.get("CERT-In 2022", 0.0) / cert_weight if cert_weight else 0.0
+    dpdp_adjusted = max(0.0, dpdp_base - dpdp_deduction)
+    cert_adjusted = max(0.0, cert_base - cert_deduction)
+    dpdp_score = round(dpdp_adjusted) if dpdp_weight else None
+    cert_score = round(cert_adjusted) if cert_weight else None
+    overall_score = (
+        round((dpdp_adjusted * dpdp_weight + cert_adjusted * cert_weight) / applicable_weight)
+        if applicable_weight
+        else 0
+    )
+    if critical_contradiction:
+        overall_score = min(overall_score, 59)
 
     penalty_exposure = 0.0
     penalty_exposure += sum(d.penalty_exposure_cr for d in open_drifts_list)
@@ -175,16 +229,17 @@ def compute_org_metrics(db: Session, org_id: str) -> Dict[str, Any]:
     penalty_exposure += dark_patterns_count * 15
     penalty_exposure = float(min(650, round(penalty_exposure)))
 
-    if overall_score < 48 or active_incidents > 1:
-        defcon_level, defcon_label, defcon_tone = 1, "CRITICAL BREACH", "crimson"
-    elif overall_score < 64 or critical_drifts >= 3:
-        defcon_level, defcon_label, defcon_tone = 2, "SEVERE EXPOSURE", "crimson"
-    elif overall_score < 78 or open_drifts >= 3:
-        defcon_level, defcon_label, defcon_tone = 3, "ELEVATED DRIFT", "amber"
-    elif overall_score < 90:
-        defcon_level, defcon_label, defcon_tone = 4, "HARDENED", "emerald"
+    unresolved_controls = claim_summary["contradicted"] + claim_summary["unverified"]
+    if evidence_coverage == 0:
+        defcon_level, defcon_label, defcon_tone = None, "Not assessed", "neutral"
+    elif critical_contradiction or overall_score < 48 or active_incidents > 1:
+        defcon_level, defcon_label, defcon_tone = 1, "Critical gaps", "crimson"
+    elif overall_score < 78 or critical_drifts >= 3 or open_drifts >= 3:
+        defcon_level, defcon_label, defcon_tone = 2, "Needs work", "amber"
+    elif overall_score < 90 or unresolved_controls:
+        defcon_level, defcon_label, defcon_tone = 4, "Mostly ready", "amber"
     else:
-        defcon_level, defcon_label, defcon_tone = 5, "AUDIT LOCKED", "emerald"
+        defcon_level, defcon_label, defcon_tone = 5, "Evidence complete", "emerald"
 
     return {
         "hasData": True,
@@ -194,6 +249,7 @@ def compute_org_metrics(db: Session, org_id: str) -> Dict[str, Any]:
         "defconLevel": defcon_level,
         "defconLabel": defcon_label,
         "defconTone": defcon_tone,
+        "evidenceCoverage": evidence_coverage,
         "penaltyExposureCr": penalty_exposure,
         "openDrifts": open_drifts,
         "criticalDrifts": critical_drifts,
@@ -222,6 +278,7 @@ def record_readiness_snapshot(db: Session, org_id: str, reason: str = "evaluatio
     if not m["hasData"]:
         return None
     now = utcnow()
+    assessment_details = _build_assessment_details(db, org_id)
     digest_payload = {
         "org_id": org_id,
         "overall": m["overallScore"],
@@ -229,6 +286,7 @@ def record_readiness_snapshot(db: Session, org_id: str, reason: str = "evaluatio
         "certIn": m["certInScore"],
         "exposure": m["penaltyExposureCr"],
         "openDrifts": m["openDrifts"],
+        "assessmentDetails": assessment_details,
         "reason": reason,
         "at": now.isoformat(),
     }
@@ -237,13 +295,14 @@ def record_readiness_snapshot(db: Session, org_id: str, reason: str = "evaluatio
         id=new_id("SNP"),
         org_id=org_id,
         overall_score=int(m["overallScore"]),
-        dpdp_score=int(m["dpdpScore"]),
-        cert_in_score=int(m["certInScore"]),
-        defcon_level=int(m["defconLevel"]),
+        dpdp_score=int(m["dpdpScore"] or 0),
+        cert_in_score=int(m["certInScore"] or 0),
+        defcon_level=int(m["defconLevel"] or 0),
         penalty_exposure_cr=float(m["penaltyExposureCr"]),
         open_drifts=int(m["openDrifts"]),
         snapshot_reason=reason,
         snapshot_sha256=snap_hash,
+        assessment_details=assessment_details,
         created_at=now,
     )
     db.add(snap)
@@ -378,3 +437,117 @@ def evaluate_control_status(
     if assessment and assessment.verification_status == "verified":
         return "compliant", "Supported by submitted evidence checks (self-reported integrity verified)."
     return "unassessed", "No automated findings or verified evidence submitted yet."
+
+
+def _build_assessment_details(db: Session, org_id: str) -> Dict[str, Any]:
+    controls = list(db.scalars(select(RegulatoryControl).order_by(RegulatoryControl.id)))
+    assets = list(db.scalars(select(DataAsset).where(DataAsset.org_id == org_id)))
+    vendors = list(db.scalars(select(Vendor).where(Vendor.org_id == org_id)))
+    drifts = list(db.scalars(select(DriftAlert).where(DriftAlert.org_id == org_id)))
+    dsrs = list(db.scalars(select(DsrRequest).where(DsrRequest.org_id == org_id)))
+    consents = list(db.scalars(select(Consent).where(Consent.org_id == org_id)))
+    incidents = list(db.scalars(select(Incident).where(Incident.org_id == org_id)))
+    assessments = {
+        assessment.control_id: assessment
+        for assessment in db.scalars(select(ControlAssessment).where(ControlAssessment.org_id == org_id))
+    }
+
+    control_statuses = {
+        control.id: evaluate_control_status(
+            control,
+            assets=assets,
+            vendors=vendors,
+            consents=consents,
+            drifts=drifts,
+            dsrs=dsrs,
+            incidents=incidents,
+            assessment=assessments.get(control.id),
+        )[0]
+        for control in controls
+    }
+    vendor_risks = {
+        vendor.id: compute_vendor_risk(vendor)
+        for vendor in vendors
+        if compute_vendor_risk(vendor) >= 55 and not vendor.offboarding_flagged
+    }
+    return {"controlStatuses": control_statuses, "vendorRisks": vendor_risks}
+
+
+def get_readiness_assessment_changes(db: Session, org_id: str) -> Dict[str, Any]:
+    snapshots = list(
+        db.scalars(
+            select(ReadinessSnapshot)
+            .where(
+                ReadinessSnapshot.org_id == org_id,
+                ReadinessSnapshot.assessment_details.is_not(None),
+            )
+            .order_by(desc(ReadinessSnapshot.created_at), desc(ReadinessSnapshot.id))
+            .limit(2)
+        )
+    )
+    latest = snapshots[0] if snapshots else None
+    previous = snapshots[1] if len(snapshots) > 1 else None
+    base = {
+        "hasPreviousAssessment": previous is not None,
+        "currentScore": latest.overall_score if latest else None,
+        "previousScore": previous.overall_score if previous else None,
+        "scoreChange": latest.overall_score - previous.overall_score if previous and latest else None,
+        "latestAssessmentAt": iso_utc(latest.created_at) if latest else None,
+        "previousAssessmentAt": iso_utc(previous.created_at) if previous else None,
+        "newlyFailed": [],
+        "newlyFixed": [],
+        "newVendorRisks": [],
+    }
+    if latest is None or previous is None:
+        return base
+
+    latest_details = latest.assessment_details or {}
+    previous_details = previous.assessment_details or {}
+    latest_statuses = latest_details.get("controlStatuses", {})
+    previous_statuses = previous_details.get("controlStatuses", {})
+    failed_ids = [
+        control_id
+        for control_id, control_status in latest_statuses.items()
+        if control_status == "gap" and previous_statuses.get(control_id) != "gap"
+    ]
+    fixed_ids = [
+        control_id
+        for control_id, previous_status in previous_statuses.items()
+        if previous_status == "gap"
+        and latest_statuses.get(control_id) in {"compliant", "not_applicable"}
+    ]
+    controls = {
+        control.id: control
+        for control in db.scalars(
+            select(RegulatoryControl).where(RegulatoryControl.id.in_(set(failed_ids + fixed_ids)))
+        )
+    } if failed_ids or fixed_ids else {}
+    base["newlyFailed"] = [
+        {"id": control_id, "title": controls[control_id].title, "framework": controls[control_id].framework}
+        for control_id in failed_ids
+        if control_id in controls
+    ]
+    base["newlyFixed"] = [
+        {"id": control_id, "title": controls[control_id].title, "framework": controls[control_id].framework}
+        for control_id in fixed_ids
+        if control_id in controls
+    ]
+
+    latest_vendor_risks = latest_details.get("vendorRisks", {})
+    previous_vendor_risks = previous_details.get("vendorRisks", {})
+    new_vendor_ids = set(latest_vendor_risks) - set(previous_vendor_risks)
+    vendors = {
+        vendor.id: vendor
+        for vendor in db.scalars(
+            select(Vendor).where(Vendor.org_id == org_id, Vendor.id.in_(new_vendor_ids))
+        )
+    } if new_vendor_ids else {}
+    base["newVendorRisks"] = [
+        {
+            "id": vendor_id,
+            "name": vendors[vendor_id].name if vendor_id in vendors else vendor_id,
+            "riskScore": latest_vendor_risks[vendor_id],
+        }
+        for vendor_id in sorted(new_vendor_ids)
+    ]
+    return base

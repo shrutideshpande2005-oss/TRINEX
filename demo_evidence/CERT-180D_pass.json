@@ -1,0 +1,5 @@
+{
+  "retention_days": "365 days",
+  "region": "ap-south-1",
+  "immutable": true
+}

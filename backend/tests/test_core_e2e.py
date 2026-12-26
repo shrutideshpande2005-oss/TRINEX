@@ -9,7 +9,8 @@ def test_empty_default_state_has_no_fabricated_metrics(client):
     summary = client.get("/api/v1/dashboard/summary", headers=headers).json()["data"]
     assert summary["hasData"] is False
     assert summary["overallScore"] is None
-    assert summary["defconLabel"] == "NOT ASSESSED"
+    assert summary["defconLabel"] == "Not assessed"
+    assert summary["evidenceCoverage"] == 0
     assert summary["openDrifts"] == 0
     history = client.get("/api/v1/dashboard/history", headers=headers).json()["data"]
     assert history == []
