@@ -1,14 +1,14 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { CheckCircle2, Radar, ShieldAlert, Terminal, Zap, ChevronDown } from 'lucide-react';
+import { CheckCircle2, Radar, ShieldAlert, Terminal, Zap, ChevronDown, RefreshCw } from 'lucide-react';
 import { useGovernance } from '../../store/GovernanceContext';
 import { SeverityPill, SpotlightCard } from '../ui/TacticalUI';
 import clsx from 'clsx';
 
 export const DriftView: React.FC = () => {
-  const { drifts, remediateDrift, simulateDrift } = useGovernance();
+  const { drifts, remediateDrift, simulateDrift, runDriftDetection } = useGovernance();
   const [filter, setFilter] = useState<'ALL' | 'OPEN' | 'RESOLVED'>('OPEN');
-  const [expandedId, setExpandedId] = useState<string | null>(drifts[0]?.id || null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const visible = drifts.filter((d) => {
     if (filter === 'OPEN') return !d.resolved;
@@ -25,7 +25,7 @@ export const DriftView: React.FC = () => {
         <div className="inline-flex rounded-xl border border-white/10 bg-[#0a0a0f] p-1 w-fit">
           {[
             { id: 'OPEN' as const, label: `Active (${openCount})` },
-            { id: 'RESOLVED' as const, label: `Neutralized (${resolvedCount})` },
+            { id: 'RESOLVED' as const, label: `Closed (${resolvedCount})` },
             { id: 'ALL' as const, label: `All (${drifts.length})` },
           ].map((t) => (
             <button
@@ -41,13 +41,22 @@ export const DriftView: React.FC = () => {
           ))}
         </div>
 
-        <button
-          onClick={simulateDrift}
-          className="btn-sweep inline-flex items-center gap-2 rounded-xl border border-[#ef233c]/45 bg-[#ef233c]/15 px-4 py-2 text-xs font-semibold text-[#ff7d8d] hover:bg-[#ef233c]/25 transition cursor-pointer w-fit"
-        >
-          <ShieldAlert className="h-4 w-4" />
-          Simulate Live Drift Event
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={runDriftDetection}
+            className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/[0.05] px-4 py-2 text-xs font-semibold text-white hover:border-white/30 transition cursor-pointer"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Run Real Drift Scan
+          </button>
+          <button
+            onClick={simulateDrift}
+            className="btn-sweep inline-flex items-center gap-2 rounded-xl border border-[#f59e0b]/45 bg-[#f59e0b]/12 px-4 py-2 text-xs font-semibold text-[#fbbf24] hover:bg-[#f59e0b]/20 transition cursor-pointer"
+          >
+            <ShieldAlert className="h-4 w-4" />
+            Simulate Exercise
+          </button>
+        </div>
       </div>
 
       {/* Drift Alert Feed */}
@@ -65,7 +74,7 @@ export const DriftView: React.FC = () => {
               >
                 <SpotlightCard
                   glowColor={d.resolved ? 'emerald' : d.severity === 'critical' ? 'crimson' : 'amber'}
-                  active={!d.resolved && d.severity === 'critical'}
+                  active={!d.resolved && d.severity === 'critical' && !d.isSimulated}
                   interactive={false}
                   className="p-5"
                 >
@@ -74,11 +83,22 @@ export const DriftView: React.FC = () => {
                       onClick={() => setExpandedId(expanded ? null : d.id)}
                       className="flex-1 min-w-0 cursor-pointer"
                     >
-                      <div className="flex items-center gap-2.5 flex-wrap">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-mono text-[10px] text-zinc-500">{d.id}</span>
+                        {d.isSimulated && (
+                          <span className="rounded border border-[#f59e0b]/45 bg-[#f59e0b]/15 px-2 py-0.5 font-mono text-[9.5px] font-bold text-[#fbbf24]">
+                            SIMULATED
+                          </span>
+                        )}
+                        {d.linkedEvidenceId && (
+                          <span className="rounded border border-[#ef233c]/45 bg-[#ef233c]/15 px-2 py-0.5 font-mono text-[9.5px] font-bold text-[#ff6b7d]">
+                            CLAIM VS PROOF
+                          </span>
+                        )}
                         {d.resolved ? (
                           <span className="inline-flex items-center gap-1 rounded-md border border-[#10b981]/35 bg-[#10b981]/15 px-2 py-0.5 font-mono text-[10px] font-bold text-[#34d399]">
-                            <CheckCircle2 className="h-3 w-3" /> RESOLVED
+                            <CheckCircle2 className="h-3 w-3" />{' '}
+                            {d.externalVerified ? 'EXTERNAL VERIFIED' : d.isSimulated ? 'SIM CLOSED' : 'PENDING EXT VERIFY'}
                           </span>
                         ) : (
                           <SeverityPill severity={d.severity} />
@@ -86,14 +106,16 @@ export const DriftView: React.FC = () => {
                         <span className="rounded border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[9.5px] text-zinc-300">
                           {d.framework} · {d.clause}
                         </span>
-                        <span className="font-mono text-[10px] text-zinc-500">{d.category}</span>
-                        <span className="font-mono text-[10px] text-zinc-600">· {d.detectedAt}</span>
+                        <span className="font-mono text-[10px] text-zinc-600">
+                          · {new Date(d.detectedAt).toLocaleString('en-IN')}
+                        </span>
                       </div>
 
-                      <h3 className="mt-2 font-display text-base font-semibold text-white">
-                        {d.title}
-                      </h3>
+                      <h3 className="mt-2 font-display text-base font-semibold text-white">{d.title}</h3>
                       <p className="mt-1 text-xs text-zinc-400">{d.description}</p>
+                      {d.resolved && d.remediationNote && (
+                        <p className="mt-1.5 font-mono text-[10.5px] text-[#fbbf24]">{d.remediationNote}</p>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-3 shrink-0">
@@ -117,21 +139,20 @@ export const DriftView: React.FC = () => {
                           className="btn-sweep inline-flex items-center gap-1.5 rounded-xl bg-[#10b981] px-4 py-2.5 text-xs font-semibold text-[#04140d] hover:bg-[#34d399] transition active:scale-[0.97] cursor-pointer"
                         >
                           <Zap className="h-3.5 w-3.5" />
-                          {d.remediationAction}
+                          {d.isSimulated ? 'Close Drill' : 'Log Internal Fix'}
                         </button>
                       )}
 
                       <button
                         onClick={() => setExpandedId(expanded ? null : d.id)}
                         className="rounded-lg border border-white/10 bg-white/[0.04] p-2 text-zinc-400 hover:text-white cursor-pointer"
-                        aria-label="Toggle CLI playbook"
+                        aria-label="Toggle guidance"
                       >
                         <ChevronDown className={clsx('h-4 w-4 transition-transform', expanded && 'rotate-180')} />
                       </button>
                     </div>
                   </div>
 
-                  {/* Expandable Remediation CLI Diff */}
                   <AnimatePresence>
                     {expanded && (
                       <motion.div
@@ -144,11 +165,11 @@ export const DriftView: React.FC = () => {
                           <div className="flex items-center justify-between text-[10px] text-zinc-500 mb-2">
                             <span className="flex items-center gap-1.5">
                               <Terminal className="h-3.5 w-3.5 text-[#ef233c]" />
-                              Automated Remediation Playbook · Target: {d.source}
+                              Manual Remediation Guidance · Target: {d.source}
                             </span>
-                            <span className="text-[#34d399]">DRY-RUN VERIFIED</span>
+                            <span className="text-[#fbbf24]">NOT AUTO-EXECUTED</span>
                           </div>
-                          <code className="text-[#34d399] break-all">$ {d.remediationCmd}</code>
+                          <code className="text-[#34d399] break-all">{d.remediationCmd}</code>
                         </div>
                       </motion.div>
                     )}
@@ -161,12 +182,11 @@ export const DriftView: React.FC = () => {
 
         {visible.length === 0 && (
           <SpotlightCard className="p-10 text-center">
-            <Radar className="h-8 w-8 text-[#10b981] mx-auto mb-3" />
-            <div className="font-display text-base font-semibold text-white">
-              All clear in this view
-            </div>
+            <Radar className="h-8 w-8 text-zinc-500 mx-auto mb-3" />
+            <div className="font-display text-base font-semibold text-white">No drift alerts in this view</div>
             <p className="text-xs text-zinc-400 mt-1">
-              Click “Simulate Live Drift Event” to inject a realistic DPDP or CERT-In anomaly.
+              Click “Run Real Drift Scan” to evaluate registered assets, vendors, and consents — or
+              start a labeled “Simulate Exercise” drill.
             </p>
           </SpotlightCard>
         )}
@@ -174,4 +194,3 @@ export const DriftView: React.FC = () => {
     </div>
   );
 };
-

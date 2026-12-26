@@ -1,27 +1,51 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
   Languages,
   ShieldCheck,
-  UserCheck,
   Clock,
+  Plus,
 } from 'lucide-react';
 import { useGovernance } from '../../store/GovernanceContext';
-import { MULTILINGUAL_NOTICES } from '../../data/initialData';
+import { api } from '../../services/api';
 import type { ConsentRecord } from '../../types/governance';
-import { SpotlightCard } from '../ui/TacticalUI';
+import { SlideDrawer, SpotlightCard } from '../ui/TacticalUI';
 import clsx from 'clsx';
 
 const LANGS: ConsentRecord['language'][] = ['English', 'Hindi', 'Tamil', 'Marathi', 'Bengali', 'Telugu'];
 
 export const ConsentView: React.FC = () => {
-  const { consents, dsrs, patchConsent, advanceDsr } = useGovernance();
+  const { consents, dsrs, patchConsent, advanceDsr, addConsent, addDsr, organization, metrics } = useGovernance();
   const [previewLang, setPreviewLang] = useState<ConsentRecord['language']>('English');
   const [noticeAccepted, setNoticeAccepted] = useState<null | 'accepted' | 'withdrawn'>(null);
+  const [templates, setTemplates] = useState<
+    Record<ConsentRecord['language'], { title: string; body: string; ctaAccept: string; ctaWithdraw: string }> | null
+  >(null);
+  const [addConsentOpen, setAddConsentOpen] = useState(false);
+  const [addDsrOpen, setAddDsrOpen] = useState(false);
+  const [cPurpose, setCPurpose] = useState('');
+  const [cChannel, setCChannel] = useState('Web Portal');
+  const [cLang, setCLang] = useState<ConsentRecord['language']>('English');
+  const [cDark, setCDark] = useState(false);
+  const [dName, setDName] = useState('');
+  const [dMasked, setDMasked] = useState('DP-***00');
+  const [dType, setDType] = useState<'Erasure' | 'Access' | 'Correction' | 'Grievance' | 'Consent Withdrawal'>('Erasure');
 
-  const notice = MULTILINGUAL_NOTICES[previewLang];
+  useEffect(() => {
+    api
+      .noticeTemplates()
+      .then((res) => setTemplates(res.data))
+      .catch(() => setTemplates(null));
+  }, [organization?.name]);
+
+  const notice = templates?.[previewLang] || {
+    title: 'DPDP Rule 3 — Itemized Personal Data Notice',
+    body: `${organization?.name || 'Your organization'} collects specified personal data strictly for stated purposes.`,
+    ctaAccept: 'Give Affirmative Consent',
+    ctaWithdraw: 'Withdraw Consent',
+  };
   const openDsrs = dsrs.filter((r) => r.status !== 'resolved').length;
   const darkCount = consents.filter((c) => c.darkPatternFlag).length;
 
@@ -33,8 +57,12 @@ export const ConsentView: React.FC = () => {
           <div className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-zinc-500">
             Active Consent Tokens
           </div>
-          <div className="mt-1 font-display text-2xl font-bold text-white">38.5M</div>
-          <div className="mt-0.5 font-mono text-[10px] text-[#34d399]">5 live journeys</div>
+          <div className="mt-1 font-display text-2xl font-bold text-white">
+            {metrics.totalConsentTokens >= 1_000_000
+              ? `${(metrics.totalConsentTokens / 1_000_000).toFixed(2)}M`
+              : metrics.totalConsentTokens.toLocaleString('en-IN')}
+          </div>
+          <div className="mt-0.5 font-mono text-[10px] text-[#34d399]">{consents.length} registered journey(s)</div>
         </SpotlightCard>
         <SpotlightCard glowColor={darkCount > 0 ? 'crimson' : 'emerald'} className="p-4">
           <div className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-zinc-500">
@@ -73,10 +101,20 @@ export const ConsentView: React.FC = () => {
                 Consent Lifecycle &amp; Dark-Pattern Audit
               </h2>
             </div>
-            <UserCheck className="h-4 w-4 text-zinc-500" />
+            <button
+              onClick={() => setAddConsentOpen(true)}
+              className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.05] px-2.5 py-1.5 text-[11px] font-semibold text-white cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" /> Add
+            </button>
           </div>
 
           <div className="space-y-3">
+            {consents.length === 0 && (
+              <div className="py-8 text-center text-xs text-zinc-500">
+                No consent purposes registered yet. Click “Add” to create your first record.
+              </div>
+            )}
             {consents.map((c) => (
               <div
                 key={c.id}
@@ -162,7 +200,7 @@ export const ConsentView: React.FC = () => {
             <div className="rounded-xl border border-white/12 bg-[#050508] p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <span className="font-mono text-[9.5px] uppercase tracking-wider text-zinc-500">
-                  BharatGrid Notice v3.5
+                  {organization?.name || 'Organization'} Notice Preview
                 </span>
                 <span className="rounded bg-[#10b981]/15 px-1.5 py-0.5 font-mono text-[9px] text-[#34d399]">
                   Unbundled
@@ -216,6 +254,12 @@ export const ConsentView: React.FC = () => {
               Data Principal Rights (Erasure, Access &amp; Grievance Queue)
             </h2>
           </div>
+          <button
+            onClick={() => setAddDsrOpen(true)}
+            className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.05] px-3 py-1.5 text-[11px] font-semibold text-white cursor-pointer"
+          >
+            <Plus className="h-3.5 w-3.5" /> Log DSR
+          </button>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
@@ -293,6 +337,107 @@ export const ConsentView: React.FC = () => {
           </table>
         </div>
       </SpotlightCard>
+
+      <SlideDrawer open={addConsentOpen} onClose={() => setAddConsentOpen(false)} title="Add Consent Purpose">
+        <form
+          className="space-y-4"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!cPurpose.trim()) return;
+            await addConsent({
+              purpose: cPurpose.trim(),
+              channel: cChannel,
+              language: cLang,
+              activeCount: 0,
+              withdrawnCount: 0,
+              noticeVersion: 'v1.0',
+              darkPatternFlag: cDark,
+              itemized: !cDark,
+            });
+            setCPurpose('');
+            setAddConsentOpen(false);
+          }}
+        >
+          <input
+            required
+            value={cPurpose}
+            onChange={(e) => setCPurpose(e.target.value)}
+            placeholder="Purpose (e.g., Account Onboarding)"
+            className="w-full rounded-xl border border-white/12 bg-black/50 px-3.5 py-2.5 text-xs text-white outline-none"
+          />
+          <input
+            value={cChannel}
+            onChange={(e) => setCChannel(e.target.value)}
+            placeholder="Channel"
+            className="w-full rounded-xl border border-white/12 bg-black/50 px-3.5 py-2.5 text-xs text-white outline-none"
+          />
+          <select
+            value={cLang}
+            onChange={(e) => setCLang(e.target.value as ConsentRecord['language'])}
+            className="w-full rounded-xl border border-white/12 bg-[#0b0b11] px-3 py-2.5 text-xs text-white outline-none"
+          >
+            {LANGS.map((l) => (
+              <option key={l}>{l}</option>
+            ))}
+          </select>
+          <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+            <input type="checkbox" checked={cDark} onChange={(e) => setCDark(e.target.checked)} />
+            Flag dark pattern / bundled notice
+          </label>
+          <button type="submit" className="w-full rounded-xl bg-[#ef233c] py-2.5 text-xs font-semibold text-white cursor-pointer">
+            Save Consent Purpose
+          </button>
+        </form>
+      </SlideDrawer>
+
+      <SlideDrawer open={addDsrOpen} onClose={() => setAddDsrOpen(false)} title="Log DSR Request">
+        <form
+          className="space-y-4"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!dName.trim()) return;
+            await addDsr({
+              name: dName.trim(),
+              principalMasked: dMasked,
+              type: dType,
+              channel: 'Web Portal',
+              slaHours: 72,
+              systemsCount: 1,
+            });
+            setDName('');
+            setAddDsrOpen(false);
+          }}
+        >
+          <input
+            required
+            value={dName}
+            onChange={(e) => setDName(e.target.value)}
+            placeholder="Data Principal Label / Name"
+            className="w-full rounded-xl border border-white/12 bg-black/50 px-3.5 py-2.5 text-xs text-white outline-none"
+          />
+          <input
+            required
+            value={dMasked}
+            onChange={(e) => setDMasked(e.target.value)}
+            placeholder="Masked Reference (e.g., DP-***42A)"
+            className="w-full rounded-xl border border-white/12 bg-black/50 px-3.5 py-2.5 text-xs text-white outline-none"
+          />
+          <select
+            value={dType}
+            onChange={(e) => setDType(e.target.value as typeof dType)}
+            className="w-full rounded-xl border border-white/12 bg-[#0b0b11] px-3 py-2.5 text-xs text-white outline-none"
+          >
+            <option>Erasure</option>
+            <option>Access</option>
+            <option>Correction</option>
+            <option>Grievance</option>
+            <option>Consent Withdrawal</option>
+          </select>
+          <button type="submit" className="w-full rounded-xl bg-[#ef233c] py-2.5 text-xs font-semibold text-white cursor-pointer">
+            Create DSR Ticket
+          </button>
+        </form>
+      </SlideDrawer>
     </div>
   );
 };

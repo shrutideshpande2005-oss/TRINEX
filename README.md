@@ -1,55 +1,50 @@
-# TRINEX // ZERO
+# PRAMAANIX
 
 **DPDP Act 2023 & CERT-In 2022 Privacy Governance & Regulatory Risk Readiness Platform** (`TRK-05`)
 
-An enterprise-grade, dark-mode privacy governance command platform designed for Indian organizations and public institutions to continuously map personal-data inventories, monitor vendor processor risk, detect configuration/process drift, run 6-hour CERT-In & 72-hour DPBI breach countdowns, and export structured compliance readiness dossiers.
+Full-stack privacy governance platform combining the obsidian React/TypeScript/Vite frontend with a modular **Python FastAPI + PostgreSQL/Supabase + SQLAlchemy 2.x + Alembic + Pydantic** backend.
 
----
+## Key Capabilities
 
-## Core Architecture
+- **Multi-Tenant Auth & RBAC**: Argon2id password hashing, HS256 JWT (Bearer + HttpOnly cookie), roles (`admin`, `dpo`, `security_engineer`, `auditor`, `viewer`), and strict organization tenant isolation.
+- **Claim vs Proof Verification** *(Unique Feature)*: Each DPDP/CERT-In control stores an organizational claim, uploaded structured evidence (JSON, CSV, YAML, INI, CONF, TOML, TXT), deterministic automated validation findings, `verified` / `contradicted` / `partially_verified` / `unverified` / `not_applicable` status, **SHA-256 integrity fingerprint** (explicitly distinguished from third-party authenticity), and an **append-only hash-chained audit history**. Contradictions automatically raise Drift Alerts.
+- **Core Governance Modules**:
+  - PII Asset Inventory (ROPA) & Server-Side Gap Evaluation
+  - Indian PII Scanner with **UIDAI Verhoeff Aadhaar checksum** validation (**aggregate metadata only** persisted — zero raw PII stored)
+  - Data Flow Lineage Graph (CRUD & live compliance recalculation)
+  - Consent Management & Multilingual Rule 3 Notice Templates (parameterized with real org name) + DSR Queue
+  - Vendor Risk (TPRM) with server-side DPDP Sec 8(2) risk scoring
+  - Automated Drift Detection (real vs `SIMULATED` exercises; never fakes external infra remediation)
+  - Incident Management with 6h CERT-In & 72h DPBI clocks (real vs `SIMULATED` drills; honest filing tracking)
+  - Dashboard Analytics with real `readiness_snapshots` history (zero fabricated trends)
+  - Append-Only Hash-Chained Audit Logs, JSON/CSV/PDF Readiness Dossiers & Pramaanix Oracle DB-backed reasoning
 
-1. **Executive Showcase Landing Page**
-   - Live readiness dial, DEFCON threat indicator, modeled `₹ Cr` statutory penalty exposure counter, interactive 3-pillar overview, and statutory DPDP/CERT-In penalty matrix.
-2. **Interactive Governance Console (10 Live Modules)**
-   - **Command Overview (War Room)** — Composite DPDP/CERT-In readiness trajectory, exposure charts, clickable risk heatmap, and one-click priority fixes.
-   - **PII Inventory & Live Scanner** — Searchable ROPA registry, new asset intake drawer, and client-side Indian PII scanner with real **Verhoeff Aadhaar checksum validation**, PAN, UPI, IFSC, Passport, Email, and mobile detection plus PETs auto-masking.
-   - **Data Flow Lineage** — Animated SVG node-link graph highlighting encrypted, unencrypted, and cross-border flows with interactive node/edge remediation toggles.
-   - **Consent & Rights (DPRM)** — Dark-pattern notice patching, multilingual DPDP Rule 3 notice preview (*English, Hindi, Tamil, Marathi, Bengali, Telugu*), and DSR/erasure SLA queue.
-   - **Vendor Risk (TPRM)** — DPDP Sec 8(2) processor risk scoring, DPA execution, ≤ 6-hour breach SLA enforcement, ISO/SOC2 attestation, and offboarding controls.
-   - **Drift Radar** — Continuous config/process/UI/log drift detection with live simulation, expandable CLI remediation playbooks, and one-click remediation.
-   - **CERT-In & Incidents** — Live ticking **6-hour CERT-In** & **72-hour DPBI** SLA countdown clocks, NIC/NPL NTP sync status, containment checklist, drill trigger, and Annexure-I draft preview.
-   - **Regulatory Matrix** — Dynamic clause-by-clause mapping across DPDP Act 2023 & CERT-In Directions 2022.
-   - **TRINEX Oracle AI** — In-browser local reasoning co-pilot querying live application telemetry.
-   - **Readiness Reports** — Dynamic dossier with 30/60/90-day roadmap, **JSON Audit Bundle**, **CSV Gap Register**, and **Print / Save PDF** stylesheet.
+## Quick Start
 
----
-
-## Tech Stack
-
-- **React 19 + TypeScript + Vite 8**
-- **Tailwind CSS v4**
-- **Framer Motion** (spring transitions, animated layout tabs, micro-interactions)
-- **Recharts** (trajectory & statutory exposure visualizations)
-- **Lucide React** (crisp iconography)
-
----
-
-## Getting Started
+See **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)** for full Supabase, Docker Compose, and production deployment instructions.
 
 ```bash
+# Backend
+cd backend
+pip install -r requirements.txt
+cp .env.example .env
+# Set DATABASE_URL (Supabase PostgreSQL or sqlite:///./pramaanix_dev.db) and SECRET_KEY
+alembic upgrade head
+python -m scripts.seed_catalog
+uvicorn app.main:app --reload --port 8000
+
+# Frontend (separate terminal, repo root)
 npm install --legacy-peer-deps
 npm run dev
 ```
 
-Open `http://localhost:5173/`.
+Open `http://localhost:5173/` and API docs at `http://127.0.0.1:8000/api/v1/docs`.
 
-### Scripts
+## Testing
 
-- `npm run dev` — Start local development server
-- `npm run build` — Type-check and build production bundle (`dist/`)
-- `npm run preview` — Preview production build locally
-- `npm run lint` — Run `oxlint` static analysis
+```bash
+cd backend && python3 -m pytest -v
+cd .. && npm run build && npm run lint
+```
 
----
-
-> **Note:** All telemetry, data inventories, vendors, and PII scans run locally in the browser using simulated enterprise data (`BharatGrid Financial Corp`) with `localStorage` persistence. No external API keys are required.
+> **Note:** Readiness scores and modeled penalty exposures are internal governance assessment metrics — not legal advice or regulatory certification.

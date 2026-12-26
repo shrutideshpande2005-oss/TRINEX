@@ -4,8 +4,8 @@ import { CheckCircle2, AlertTriangle, ShieldAlert, Info, X } from 'lucide-react'
 import clsx from 'clsx';
 import type { Severity, ToastItem } from '../../types/governance';
 
-/* Crisp original TRINEX geometric monogram shield mark */
-export const TrinexLogo: React.FC<{ className?: string; showWordmark?: boolean }> = ({
+/* Crisp original PRAMAANIX geometric monogram shield mark */
+export const PramaanixLogo: React.FC<{ className?: string; showWordmark?: boolean }> = ({
   className,
   showWordmark = true,
 }) => (
@@ -25,17 +25,17 @@ export const TrinexLogo: React.FC<{ className?: string; showWordmark?: boolean }
           strokeWidth="1.3"
           strokeOpacity="0.85"
         />
-        <path d="M12.5 14H23.5M18 14V23.5" stroke="#ffffff" strokeWidth="2.1" strokeLinecap="square" />
-        <circle cx="18" cy="14" r="1.8" fill="#ef233c" />
+        <path d="M13 23V12H19A4 4 0 0 1 19 20H13" stroke="#ffffff" strokeWidth="2.1" strokeLinecap="square" />
+        <path d="M20 23l2 2 4-5" stroke="#ef233c" strokeWidth="1.5" strokeLinecap="round" />
       </svg>
     </div>
     {showWordmark && (
       <div className="leading-none">
         <div className="font-display text-[15px] font-bold tracking-[0.14em] text-white flex items-center gap-1.5">
-          TRINEX <span className="text-[#ef233c] text-[10px] font-mono tracking-widest">//0</span>
+          PRAMAANIX
         </div>
         <div className="font-mono text-[9px] uppercase tracking-[0.22em] text-zinc-500 mt-0.5">
-          DPDP · CERT-IN
+          Privacy. Compliance. Proven.
         </div>
       </div>
     )}
@@ -136,20 +136,22 @@ export const AnimatedNumber: React.FC<{
 
 /* DEFCON Readiness Pill */
 export const DefconBadge: React.FC<{
-  level: 1 | 2 | 3 | 4 | 5;
+  level: 1 | 2 | 3 | 4 | 5 | null;
   label: string;
-  tone: 'crimson' | 'amber' | 'emerald';
+  tone: 'crimson' | 'amber' | 'emerald' | 'neutral';
   compact?: boolean;
 }> = ({ level, label, tone, compact = false }) => {
   const styleMap = {
     crimson: 'border-[#ef233c]/45 bg-[#ef233c]/12 text-[#ff6b7d]',
     amber: 'border-[#f59e0b]/45 bg-[#f59e0b]/12 text-[#fbbf24]',
     emerald: 'border-[#10b981]/45 bg-[#10b981]/12 text-[#34d399]',
+    neutral: 'border-white/15 bg-white/[0.04] text-zinc-400',
   };
   const dotMap = {
     crimson: 'bg-[#ef233c]',
     amber: 'bg-[#f59e0b]',
     emerald: 'bg-[#10b981]',
+    neutral: 'bg-zinc-500',
   };
 
   return (
@@ -161,10 +163,12 @@ export const DefconBadge: React.FC<{
       )}
     >
       <span className="relative flex h-2 w-2">
-        <span className={clsx('absolute inline-flex h-full w-full rounded-full animate-threat-ping', dotMap[tone])} />
+        {tone !== 'neutral' && (
+          <span className={clsx('absolute inline-flex h-full w-full rounded-full animate-threat-ping', dotMap[tone])} />
+        )}
         <span className={clsx('relative inline-flex h-2 w-2 rounded-full', dotMap[tone])} />
       </span>
-      <span className="font-semibold">DEFCON {level}</span>
+      <span className="font-semibold">{level ? `DEFCON ${level}` : 'STANDBY'}</span>
       {!compact && <span className="text-white/40">|</span>}
       {!compact && <span className="text-zinc-200">{label}</span>}
     </div>
@@ -308,7 +312,7 @@ export const ToastViewport: React.FC<{
 
 /* Radial Readiness Gauge SVG */
 export const ReadinessDial: React.FC<{
-  score: number;
+  score: number | null;
   size?: number;
   stroke?: number;
   label?: string;
@@ -316,8 +320,9 @@ export const ReadinessDial: React.FC<{
 }> = ({ score, size = 180, stroke = 11, label = 'Readiness', sublabel }) => {
   const r = (size - stroke) / 2;
   const circ = 2 * Math.PI * r;
-  const offset = circ * (1 - score / 100);
-  const color = score >= 80 ? '#10b981' : score >= 62 ? '#f59e0b' : '#ef233c';
+  const safeScore = score ?? 0;
+  const offset = circ * (1 - safeScore / 100);
+  const color = score === null ? '#52525b' : score >= 80 ? '#10b981' : score >= 62 ? '#f59e0b' : '#ef233c';
 
   return (
     <div className="relative flex items-center justify-center" style={{ width: size, height: size }}>
@@ -352,7 +357,7 @@ export const ReadinessDial: React.FC<{
           initial={{ strokeDashoffset: circ }}
           animate={{ strokeDashoffset: offset }}
           transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
-          style={{ filter: `drop-shadow(0 0 10px ${color}80)` }}
+          style={{ filter: score !== null ? `drop-shadow(0 0 10px ${color}80)` : 'none' }}
         />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
@@ -360,7 +365,7 @@ export const ReadinessDial: React.FC<{
           {label}
         </span>
         <span className="font-display text-4xl font-bold text-white leading-none mt-1 tabular-nums">
-          <AnimatedNumber value={score} suffix="%" />
+          {score === null ? '—' : <AnimatedNumber value={score} suffix="%" />}
         </span>
         {sublabel && (
           <span className="font-mono text-[10px] mt-1.5" style={{ color }}>

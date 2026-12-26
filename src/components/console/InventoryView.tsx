@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useGovernance } from '../../store/GovernanceContext';
 import { scanIndianPii } from '../../utils/piiScanner';
+import { api } from '../../services/api';
 import { SlideDrawer, SpotlightCard } from '../ui/TacticalUI';
 import type { DataAsset } from '../../types/governance';
 import clsx from 'clsx';
@@ -32,7 +33,7 @@ const SAMPLE_PAYLOAD = `{
 }`;
 
 export const InventoryView: React.FC = () => {
-  const { assets, addAsset, toggleAssetProp, pushToast } = useGovernance();
+  const { assets, addAsset, toggleAssetProp, pushToast, scanHistory, refreshAll } = useGovernance();
   const [tab, setTab] = useState<'inventory' | 'scanner'>('inventory');
   const [query, setQuery] = useState('');
   const [filterSens, setFilterSens] = useState<string>('ALL');
@@ -40,9 +41,28 @@ export const InventoryView: React.FC = () => {
   const [addOpen, setAddOpen] = useState(false);
 
   // Scanner state
-  const [payload, setPayload] = useState(SAMPLE_PAYLOAD);
+  const [payload, setPayload] = useState('');
   const [copiedMask, setCopiedMask] = useState(false);
+  const [savingScan, setSavingScan] = useState(false);
   const scanResult = useMemo(() => scanIndianPii(payload), [payload]);
+
+  const handleSaveScanSummary = async () => {
+    if (!payload.trim()) return;
+    setSavingScan(true);
+    try {
+      const res = await api.scanPii(payload, 'Interactive Scanner', true);
+      await refreshAll();
+      pushToast(
+        'Masked Summary Stored',
+        res.message || 'Only aggregate counts and safe metadata saved.',
+        'emerald'
+      );
+    } catch (err) {
+      pushToast('Scan Save Failed', err instanceof Error ? err.message : 'Error', 'crimson');
+    } finally {
+      setSavingScan(false);
+    }
+  };
 
   // Add asset form
   const [newName, setNewName] = useState('');
@@ -181,6 +201,13 @@ export const InventoryView: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.06] text-xs">
+                  {filtered.length === 0 && (
+                    <tr>
+                      <td colSpan={8} className="px-5 py-10 text-center text-zinc-500">
+                        No data assets registered yet. Click “Register Data Store” to add your first system.
+                      </td>
+                    </tr>
+                  )}
                   {filtered.map((a) => (
                     <tr
                       key={a.id}
@@ -296,22 +323,32 @@ export const InventoryView: React.FC = () => {
               className="w-full flex-1 rounded-xl border border-white/12 bg-[#040406] p-4 font-mono text-xs text-zinc-200 leading-relaxed outline-none focus:border-[#ef233c]/60 resize-none"
               placeholder="Paste sample text containing Aadhaar, PAN, UPI, IFSC, Passport, Email or Indian phone number..."
             />
-            <div className="mt-4 flex items-center justify-between">
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
               <div className="font-mono text-[11px] text-zinc-400">
                 Detected Entities:{' '}
                 <strong className="text-white">{scanResult.findings.length}</strong>
+                <span className="ml-2 text-zinc-500">({scanHistory.length} saved scan summaries)</span>
               </div>
-              <div
-                className={clsx(
-                  'rounded-lg border px-3 py-1 font-mono text-[11px] font-bold',
-                  scanResult.riskScore >= 60
-                    ? 'border-[#ef233c]/45 bg-[#ef233c]/15 text-[#ff6b7d]'
-                    : scanResult.riskScore >= 30
-                    ? 'border-[#f59e0b]/45 bg-[#f59e0b]/15 text-[#fbbf24]'
-                    : 'border-[#10b981]/40 bg-[#10b981]/12 text-[#34d399]'
-                )}
-              >
-                EXPOSURE SCORE: {scanResult.riskScore}/100
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={handleSaveScanSummary}
+                  disabled={!payload.trim() || savingScan}
+                  className="rounded-lg border border-[#10b981]/40 bg-[#10b981]/12 px-3 py-1.5 font-mono text-[10px] font-bold text-[#34d399] hover:bg-[#10b981]/20 transition disabled:opacity-40 cursor-pointer"
+                >
+                  {savingScan ? 'SAVING...' : 'SAVE MASKED SUMMARY'}
+                </button>
+                <div
+                  className={clsx(
+                    'rounded-lg border px-3 py-1 font-mono text-[11px] font-bold',
+                    scanResult.riskScore >= 60
+                      ? 'border-[#ef233c]/45 bg-[#ef233c]/15 text-[#ff6b7d]'
+                      : scanResult.riskScore >= 30
+                      ? 'border-[#f59e0b]/45 bg-[#f59e0b]/15 text-[#fbbf24]'
+                      : 'border-[#10b981]/40 bg-[#10b981]/12 text-[#34d399]'
+                  )}
+                >
+                  EXPOSURE SCORE: {scanResult.riskScore}/100
+                </div>
               </div>
             </div>
           </SpotlightCard>

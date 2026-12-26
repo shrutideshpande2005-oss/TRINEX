@@ -14,12 +14,13 @@ import { IncidentsView } from './components/console/IncidentsView';
 import { MatrixView } from './components/console/MatrixView';
 import { CopilotView } from './components/console/CopilotView';
 import { ReportsView } from './components/console/ReportsView';
+import { AuthGate } from './components/auth/AuthGate';
 import { ToastViewport } from './components/ui/TacticalUI';
 
 const AppContent: React.FC = () => {
   const [mode, setMode] = useState<'landing' | 'console'>('landing');
   const [view, setView] = useState<ConsoleView>('overview');
-  const { toasts, dismissToast } = useGovernance();
+  const { toasts, dismissToast, authLoading, isAuthenticated } = useGovernance();
 
   const launchConsole = (target: ConsoleView = 'overview') => {
     setView(target);
@@ -58,6 +59,14 @@ const AppContent: React.FC = () => {
     <>
       {mode === 'landing' ? (
         <LandingShowcase onLaunchConsole={launchConsole} />
+      ) : authLoading ? (
+        <div className="min-h-screen bg-[#040406] flex items-center justify-center">
+          <div className="font-mono text-xs uppercase tracking-[0.22em] text-zinc-400 animate-pulse">
+            Verifying Session...
+          </div>
+        </div>
+      ) : !isAuthenticated ? (
+        <AuthGate onBack={() => setMode('landing')} />
       ) : (
         <ConsoleShell
           activeView={view}

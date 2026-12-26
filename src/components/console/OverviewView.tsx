@@ -21,11 +21,11 @@ import {
   ShieldAlert,
   Siren,
   Zap,
+  Info,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useGovernance } from '../../store/GovernanceContext';
 import type { ConsoleView } from '../../types/governance';
-import { READINESS_HISTORY } from '../../data/initialData';
 import {
   AnimatedNumber,
   ReadinessDial,
@@ -35,21 +35,17 @@ import {
 import clsx from 'clsx';
 
 export const OverviewView: React.FC<{ onNavigate: (v: ConsoleView) => void }> = ({ onNavigate }) => {
-  const { metrics, drifts, vendors, assets, remediateDrift, vendorRiskScore } = useGovernance();
+  const { metrics, drifts, vendors, assets, history, remediateDrift, vendorRiskScore } = useGovernance();
 
   const openDrifts = drifts.filter((d) => !d.resolved);
   const topFixes = [...openDrifts].sort((a, b) => b.penaltyExposureCr - a.penaltyExposureCr).slice(0, 4);
 
-  const trajectory = READINESS_HISTORY.map((pt, i) =>
-    i === READINESS_HISTORY.length - 1
-      ? { ...pt, overall: metrics.overallScore, dpdp: metrics.dpdpScore, certIn: metrics.certInScore }
-      : pt
-  );
-
   const exposureData = [
     {
       name: 'Sec 8(5) Security',
-      cr: openDrifts.filter((d) => d.clause.includes('8(5)')).reduce((s, d) => s + d.penaltyExposureCr, 0) + metrics.unencryptedAssets * 18,
+      cr:
+        openDrifts.filter((d) => d.clause.includes('8(5)')).reduce((s, d) => s + d.penaltyExposureCr, 0) +
+        metrics.unencryptedAssets * 18,
       color: '#ef233c',
     },
     {
@@ -64,7 +60,9 @@ export const OverviewView: React.FC<{ onNavigate: (v: ConsoleView) => void }> = 
     },
     {
       name: 'Sec 6 Consent',
-      cr: metrics.darkPatternsCount * 15 + openDrifts.filter((d) => d.clause.includes('6(')).reduce((s, d) => s + d.penaltyExposureCr, 0),
+      cr:
+        metrics.darkPatternsCount * 15 +
+        openDrifts.filter((d) => d.clause.includes('6(')).reduce((s, d) => s + d.penaltyExposureCr, 0),
       color: '#fbbf24',
     },
     {
@@ -74,7 +72,6 @@ export const OverviewView: React.FC<{ onNavigate: (v: ConsoleView) => void }> = 
     },
   ];
 
-  // Risk matrix 3x3 buckets
   const matrixRows = ['Critical', 'High', 'Moderate'] as const;
   const matrixCounts = matrixRows.map((sens) => {
     const group = assets.filter((a) => a.sensitivity === sens);
@@ -86,21 +83,57 @@ export const OverviewView: React.FC<{ onNavigate: (v: ConsoleView) => void }> = 
     };
   });
 
-  const riskyVendors = [...vendors]
-    .sort((a, b) => vendorRiskScore(b) - vendorRiskScore(a))
-    .slice(0, 3);
+  const riskyVendors = [...vendors].sort((a, b) => vendorRiskScore(b) - vendorRiskScore(a)).slice(0, 3);
 
   return (
     <div className="space-y-6">
+      {/* Honest Empty-State Onboarding Banner */}
+      {!metrics.hasData && (
+        <SpotlightCard glowColor="amber" className="p-6">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <Info className="h-5 w-5 text-[#fbbf24] shrink-0 mt-0.5" />
+              <div>
+                <h2 className="font-display text-base font-bold text-white">
+                  Workspace Ready — No Operational Data Recorded Yet
+                </h2>
+                <p className="mt-1 text-xs text-zinc-400">
+                  All fictional baseline data has been removed. Register your real data assets,
+                  processors, consent flows, or submit Claim vs Proof evidence to calculate live
+                  internal readiness metrics and record real snapshot history.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2 shrink-0">
+              <button
+                onClick={() => onNavigate('inventory')}
+                className="btn-sweep rounded-xl bg-[#ef233c] px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+              >
+                Add First Asset
+              </button>
+              <button
+                onClick={() => onNavigate('matrix')}
+                className="rounded-xl border border-white/15 bg-white/[0.05] px-4 py-2 text-xs font-medium text-white cursor-pointer"
+              >
+                Open Claim vs Proof
+              </button>
+            </div>
+          </div>
+        </SpotlightCard>
+      )}
+
       {/* Top Executive Readiness Banner */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-        <SpotlightCard glowColor={metrics.defconTone === 'emerald' ? 'emerald' : 'crimson'} className="xl:col-span-5 p-6">
+        <SpotlightCard
+          glowColor={metrics.defconTone === 'emerald' ? 'emerald' : metrics.defconTone === 'neutral' ? 'silver' : 'crimson'}
+          className="xl:col-span-5 p-6"
+        >
           <div className="flex flex-col sm:flex-row items-center gap-6 h-full justify-between">
             <ReadinessDial
               score={metrics.overallScore}
               size={168}
               stroke={12}
-              label="Composite"
+              label="Internal"
               sublabel={metrics.defconLabel}
             />
             <div className="flex-1 w-full space-y-3.5">
@@ -109,24 +142,25 @@ export const OverviewView: React.FC<{ onNavigate: (v: ConsoleView) => void }> = 
                   Executive Posture
                 </div>
                 <div className="mt-1 font-display text-lg font-bold text-white">
-                  DEFCON {metrics.defconLevel} — {metrics.defconLabel}
+                  {metrics.defconLevel ? `DEFCON ${metrics.defconLevel} — ${metrics.defconLabel}` : 'Not Assessed Yet'}
                 </div>
                 <p className="mt-1 text-xs text-zinc-400">
-                  {(metrics.totalPrincipals / 1_000_000).toFixed(1)}M personal-data records monitored across{' '}
-                  {assets.length} stores &amp; {vendors.length} processors.
+                  {metrics.hasData
+                    ? `${(metrics.totalPrincipals / 1_000_000).toFixed(2)}M personal-data records tracked across ${assets.length} stores & ${vendors.length} processors.`
+                    : 'No assets or processors registered yet.'}
                 </p>
               </div>
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="rounded-lg border border-white/[0.08] bg-white/[0.025] p-2.5">
                   <div className="font-mono text-[9px] uppercase tracking-wider text-zinc-500">DPDP 2023</div>
                   <div className="font-display text-xl font-bold text-white tabular-nums">
-                    <AnimatedNumber value={metrics.dpdpScore} suffix="%" />
+                    {metrics.dpdpScore === null ? '—' : <AnimatedNumber value={metrics.dpdpScore} suffix="%" />}
                   </div>
                 </div>
                 <div className="rounded-lg border border-white/[0.08] bg-white/[0.025] p-2.5">
                   <div className="font-mono text-[9px] uppercase tracking-wider text-zinc-500">CERT-In 2022</div>
                   <div className="font-display text-xl font-bold text-white tabular-nums">
-                    <AnimatedNumber value={metrics.certInScore} suffix="%" />
+                    {metrics.certInScore === null ? '—' : <AnimatedNumber value={metrics.certInScore} suffix="%" />}
                   </div>
                 </div>
               </div>
@@ -147,13 +181,13 @@ export const OverviewView: React.FC<{ onNavigate: (v: ConsoleView) => void }> = 
             </div>
             <div className="mt-4">
               <div className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-zinc-500">
-                Penalty Exposure
+                Modeled Exposure
               </div>
               <div className="mt-1 font-display text-2xl font-bold text-white tabular-nums">
                 ₹<AnimatedNumber value={metrics.penaltyExposureCr} /> Cr
               </div>
               <div className="mt-1 font-mono text-[10px] text-[#ff6b7d]">
-                {metrics.criticalDrifts} critical threats
+                {metrics.criticalDrifts} critical drifts
               </div>
             </div>
           </SpotlightCard>
@@ -175,7 +209,7 @@ export const OverviewView: React.FC<{ onNavigate: (v: ConsoleView) => void }> = 
                 <AnimatedNumber value={metrics.openDrifts} />
               </div>
               <div className="mt-1 font-mono text-[10px] text-[#fbbf24]">
-                Live config &amp; UI radar
+                {metrics.claimProofSummary.contradicted || 0} Claim contradicted
               </div>
             </div>
           </SpotlightCard>
@@ -198,7 +232,7 @@ export const OverviewView: React.FC<{ onNavigate: (v: ConsoleView) => void }> = 
                 <span className="text-sm text-zinc-500 font-normal">/{vendors.length}</span>
               </div>
               <div className="mt-1 font-mono text-[10px] text-zinc-400">
-                Missing DPA / SLA gap
+                Server-scored TPRM
               </div>
             </div>
           </SpotlightCard>
@@ -214,13 +248,13 @@ export const OverviewView: React.FC<{ onNavigate: (v: ConsoleView) => void }> = 
             </div>
             <div className="mt-4">
               <div className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-zinc-500">
-                Active Incidents
+                Real Incidents
               </div>
               <div className="mt-1 font-display text-2xl font-bold text-white tabular-nums">
                 <AnimatedNumber value={metrics.activeIncidents} />
               </div>
-              <div className="mt-1 font-mono text-[10px] text-[#ff6b7d]">
-                6h CERT-In SLA live
+              <div className="mt-1 font-mono text-[10px] text-zinc-400">
+                {metrics.activeDrills} simulated drill(s)
               </div>
             </div>
           </SpotlightCard>
@@ -233,7 +267,7 @@ export const OverviewView: React.FC<{ onNavigate: (v: ConsoleView) => void }> = 
           <div className="flex items-center justify-between mb-5">
             <div>
               <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-zinc-500">
-                30-Day Telemetry
+                Recorded Snapshots
               </div>
               <h2 className="font-display text-base font-semibold text-white mt-0.5">
                 DPDP &amp; CERT-In Readiness Trajectory
@@ -248,35 +282,45 @@ export const OverviewView: React.FC<{ onNavigate: (v: ConsoleView) => void }> = 
               </span>
             </div>
           </div>
-          <div className="h-[240px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={trajectory} margin={{ top: 8, right: 8, left: -24, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="dpdpGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#ef233c" stopOpacity={0.35} />
-                    <stop offset="95%" stopColor="#ef233c" stopOpacity={0} />
-                  </linearGradient>
-                  <linearGradient id="certGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#10b981" stopOpacity={0.28} />
-                    <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid stroke="rgba(255,255,255,0.05)" strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="day" stroke="#52525b" fontSize={10} tickLine={false} axisLine={false} />
-                <YAxis domain={[35, 100]} stroke="#52525b" fontSize={10} tickLine={false} axisLine={false} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: '#0b0b11',
-                    border: '1px solid rgba(255,255,255,0.14)',
-                    borderRadius: 10,
-                    fontSize: 11,
-                  }}
-                />
-                <Area type="monotone" dataKey="dpdp" name="DPDP Score" stroke="#ef233c" strokeWidth={2} fill="url(#dpdpGrad)" />
-                <Area type="monotone" dataKey="certIn" name="CERT-In Score" stroke="#10b981" strokeWidth={2} fill="url(#certGrad)" />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
+          {history.length === 0 ? (
+            <div className="h-[240px] flex flex-col items-center justify-center rounded-xl border border-dashed border-white/10 text-center p-6">
+              <div className="text-xs font-semibold text-zinc-300">No historical snapshots yet</div>
+              <p className="mt-1 text-[11px] text-zinc-500 max-w-sm">
+                PRAMAANIX does not fabricate historical trends. Real snapshots appear here automatically
+                as you add assets, evaluate controls, or verify Claim vs Proof evidence.
+              </p>
+            </div>
+          ) : (
+            <div className="h-[240px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={history} margin={{ top: 8, right: 8, left: -24, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="dpdpGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#ef233c" stopOpacity={0.35} />
+                      <stop offset="95%" stopColor="#ef233c" stopOpacity={0} />
+                    </linearGradient>
+                    <linearGradient id="certGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#10b981" stopOpacity={0.28} />
+                      <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid stroke="rgba(255,255,255,0.05)" strokeDasharray="3 3" vertical={false} />
+                  <XAxis dataKey="day" stroke="#52525b" fontSize={10} tickLine={false} axisLine={false} />
+                  <YAxis domain={[0, 100]} stroke="#52525b" fontSize={10} tickLine={false} axisLine={false} />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: '#0b0b11',
+                      border: '1px solid rgba(255,255,255,0.14)',
+                      borderRadius: 10,
+                      fontSize: 11,
+                    }}
+                  />
+                  <Area type="monotone" dataKey="dpdp" name="DPDP Score" stroke="#ef233c" strokeWidth={2} fill="url(#dpdpGrad)" />
+                  <Area type="monotone" dataKey="certIn" name="CERT-In Score" stroke="#10b981" strokeWidth={2} fill="url(#certGrad)" />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          )}
         </SpotlightCard>
 
         <SpotlightCard glowColor="crimson" className="lg:col-span-5 p-6">
@@ -285,7 +329,7 @@ export const OverviewView: React.FC<{ onNavigate: (v: ConsoleView) => void }> = 
               Statutory Weighting
             </div>
             <h2 className="font-display text-base font-semibold text-white mt-0.5">
-              Exposure by Regulatory Head (₹ Cr)
+              Modeled Exposure by Head (₹ Cr)
             </h2>
           </div>
           <div className="h-[240px] w-full">
@@ -314,9 +358,8 @@ export const OverviewView: React.FC<{ onNavigate: (v: ConsoleView) => void }> = 
         </SpotlightCard>
       </div>
 
-      {/* Actionable Bottom Grid: Priority Fixes + Asset Heatmap + Vendor Radar */}
+      {/* Actionable Bottom Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* One-Click Corrective Actions */}
         <SpotlightCard glowColor="emerald" className="lg:col-span-6 p-6">
           <div className="flex items-center justify-between mb-4">
             <div>
@@ -337,11 +380,11 @@ export const OverviewView: React.FC<{ onNavigate: (v: ConsoleView) => void }> = 
 
           <div className="space-y-2.5">
             {topFixes.length === 0 ? (
-              <div className="rounded-xl border border-[#10b981]/30 bg-[#10b981]/[0.07] p-6 text-center">
-                <CheckCircle2 className="h-7 w-7 text-[#10b981] mx-auto mb-2" />
-                <div className="text-sm font-semibold text-white">Zero Active Drift Exposure</div>
+              <div className="rounded-xl border border-white/10 bg-white/[0.02] p-6 text-center">
+                <CheckCircle2 className="h-7 w-7 text-zinc-500 mx-auto mb-2" />
+                <div className="text-sm font-semibold text-white">No Open Drift Alerts</div>
                 <div className="text-xs text-zinc-400 mt-1">
-                  All tracked drift alerts are remediated. Inject a drift to test live response.
+                  Register assets or upload Claim vs Proof evidence to monitor compliance drift.
                 </div>
               </div>
             ) : (
@@ -354,14 +397,15 @@ export const OverviewView: React.FC<{ onNavigate: (v: ConsoleView) => void }> = 
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <SeverityPill severity={fix.severity} />
+                      {fix.isSimulated && (
+                        <span className="rounded border border-[#f59e0b]/40 bg-[#f59e0b]/15 px-1.5 py-0.5 font-mono text-[9px] text-[#fbbf24]">
+                          SIMULATED
+                        </span>
+                      )}
                       <span className="font-mono text-[10px] text-zinc-500">{fix.clause}</span>
-                      <span className="font-mono text-[10px] text-[#ff6b7d]">
-                        ₹{fix.penaltyExposureCr} Cr
-                      </span>
+                      <span className="font-mono text-[10px] text-[#ff6b7d]">₹{fix.penaltyExposureCr} Cr</span>
                     </div>
-                    <div className="mt-1.5 text-xs font-semibold text-white truncate">
-                      {fix.title}
-                    </div>
+                    <div className="mt-1.5 text-xs font-semibold text-white truncate">{fix.title}</div>
                     <div className="mt-0.5 text-[11px] text-zinc-500 truncate">{fix.source}</div>
                   </div>
                   <button
@@ -369,7 +413,7 @@ export const OverviewView: React.FC<{ onNavigate: (v: ConsoleView) => void }> = 
                     className="btn-sweep shrink-0 inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#10b981]/40 bg-[#10b981]/12 px-3 py-2 text-[11px] font-semibold text-[#34d399] hover:bg-[#10b981]/25 transition active:scale-[0.97] cursor-pointer"
                   >
                     <Zap className="h-3 w-3" />
-                    Deploy Fix
+                    Log Fix
                   </button>
                 </motion.div>
               ))
@@ -377,16 +421,13 @@ export const OverviewView: React.FC<{ onNavigate: (v: ConsoleView) => void }> = 
           </div>
         </SpotlightCard>
 
-        {/* Data Risk Heatmap */}
         <SpotlightCard glowColor="silver" className="lg:col-span-3 p-6">
           <div className="flex items-center justify-between mb-4">
             <div>
               <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-zinc-500">
                 Asset Matrix
               </div>
-              <h2 className="font-display text-base font-semibold text-white mt-0.5">
-                Risk Heatmap
-              </h2>
+              <h2 className="font-display text-base font-semibold text-white mt-0.5">Risk Heatmap</h2>
             </div>
             <Database className="h-4 w-4 text-zinc-500" />
           </div>
@@ -404,9 +445,7 @@ export const OverviewView: React.FC<{ onNavigate: (v: ConsoleView) => void }> = 
                   onClick={() => onNavigate('inventory')}
                   className={clsx(
                     'h-12 rounded-lg font-mono text-sm font-bold border transition hover:scale-105 cursor-pointer',
-                    row.exposed > 0
-                      ? 'bg-[#ef233c]/25 border-[#ef233c]/45 text-[#ff8594]'
-                      : 'bg-white/[0.02] border-white/[0.06] text-zinc-600'
+                    row.exposed > 0 ? 'bg-[#ef233c]/25 border-[#ef233c]/45 text-[#ff8594]' : 'bg-white/[0.02] border-white/[0.06] text-zinc-600'
                   )}
                 >
                   {row.exposed}
@@ -415,9 +454,7 @@ export const OverviewView: React.FC<{ onNavigate: (v: ConsoleView) => void }> = 
                   onClick={() => onNavigate('inventory')}
                   className={clsx(
                     'h-12 rounded-lg font-mono text-sm font-bold border transition hover:scale-105 cursor-pointer',
-                    row.partial > 0
-                      ? 'bg-[#f59e0b]/20 border-[#f59e0b]/40 text-[#fbbf24]'
-                      : 'bg-white/[0.02] border-white/[0.06] text-zinc-600'
+                    row.partial > 0 ? 'bg-[#f59e0b]/20 border-[#f59e0b]/40 text-[#fbbf24]' : 'bg-white/[0.02] border-white/[0.06] text-zinc-600'
                   )}
                 >
                   {row.partial}
@@ -426,9 +463,7 @@ export const OverviewView: React.FC<{ onNavigate: (v: ConsoleView) => void }> = 
                   onClick={() => onNavigate('inventory')}
                   className={clsx(
                     'h-12 rounded-lg font-mono text-sm font-bold border transition hover:scale-105 cursor-pointer',
-                    row.locked > 0
-                      ? 'bg-[#10b981]/20 border-[#10b981]/40 text-[#34d399]'
-                      : 'bg-white/[0.02] border-white/[0.06] text-zinc-600'
+                    row.locked > 0 ? 'bg-[#10b981]/20 border-[#10b981]/40 text-[#34d399]' : 'bg-white/[0.02] border-white/[0.06] text-zinc-600'
                   )}
                 >
                   {row.locked}
@@ -437,58 +472,59 @@ export const OverviewView: React.FC<{ onNavigate: (v: ConsoleView) => void }> = 
             ))}
           </div>
           <p className="mt-4 text-[10.5px] text-zinc-500">
-            Click any cell to inspect encryption, consent mapping, and 180d India log flags.
+            Internal assessment metric — not legal certification.
           </p>
         </SpotlightCard>
 
-        {/* Top Risky Vendors */}
         <SpotlightCard glowColor="amber" className="lg:col-span-3 p-6">
           <div className="flex items-center justify-between mb-4">
             <div>
               <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-zinc-500">
                 Third-Party Watch
               </div>
-              <h2 className="font-display text-base font-semibold text-white mt-0.5">
-                Top Vendor Risk
-              </h2>
+              <h2 className="font-display text-base font-semibold text-white mt-0.5">Top Vendor Risk</h2>
             </div>
             <AlertTriangle className="h-4 w-4 text-[#f59e0b]" />
           </div>
           <div className="space-y-3">
-            {riskyVendors.map((v) => {
-              const score = vendorRiskScore(v);
-              return (
-                <button
-                  key={v.id}
-                  onClick={() => onNavigate('vendors')}
-                  className="w-full text-left rounded-xl border border-white/[0.07] bg-white/[0.02] p-3 hover:border-white/20 transition cursor-pointer"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-white truncate">{v.name}</span>
-                    <span
-                      className={clsx(
-                        'font-mono text-xs font-bold tabular-nums',
-                        score >= 60 ? 'text-[#ff5c70]' : score >= 35 ? 'text-[#fbbf24]' : 'text-[#34d399]'
-                      )}
-                    >
-                      {score}
-                    </span>
-                  </div>
-                  <div className="mt-1 text-[10px] text-zinc-500 truncate">
-                    {v.dpaSigned ? 'DPA Active' : 'NO DPA'} · SLA {v.breachSlaHours}h · {v.country}
-                  </div>
-                  <div className="mt-2 h-1 rounded-full bg-white/[0.06] overflow-hidden">
-                    <div
-                      className="h-full rounded-full"
-                      style={{
-                        width: `${score}%`,
-                        backgroundColor: score >= 60 ? '#ef233c' : score >= 35 ? '#f59e0b' : '#10b981',
-                      }}
-                    />
-                  </div>
-                </button>
-              );
-            })}
+            {riskyVendors.length === 0 ? (
+              <div className="py-6 text-center text-xs text-zinc-500">No processors registered yet.</div>
+            ) : (
+              riskyVendors.map((v) => {
+                const score = vendorRiskScore(v);
+                return (
+                  <button
+                    key={v.id}
+                    onClick={() => onNavigate('vendors')}
+                    className="w-full text-left rounded-xl border border-white/[0.07] bg-white/[0.02] p-3 hover:border-white/20 transition cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-white truncate">{v.name}</span>
+                      <span
+                        className={clsx(
+                          'font-mono text-xs font-bold tabular-nums',
+                          score >= 60 ? 'text-[#ff5c70]' : score >= 35 ? 'text-[#fbbf24]' : 'text-[#34d399]'
+                        )}
+                      >
+                        {score}
+                      </span>
+                    </div>
+                    <div className="mt-1 text-[10px] text-zinc-500 truncate">
+                      {v.dpaSigned ? 'DPA Active' : 'NO DPA'} · SLA {v.breachSlaHours}h · {v.country}
+                    </div>
+                    <div className="mt-2 h-1 rounded-full bg-white/[0.06] overflow-hidden">
+                      <div
+                        className="h-full rounded-full"
+                        style={{
+                          width: `${score}%`,
+                          backgroundColor: score >= 60 ? '#ef233c' : score >= 35 ? '#f59e0b' : '#10b981',
+                        }}
+                      />
+                    </div>
+                  </button>
+                );
+              })
+            )}
           </div>
         </SpotlightCard>
       </div>
