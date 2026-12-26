@@ -1,0 +1,276 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --color-void: #040406;
+  --color-obsidian: #08080c;
+  --color-plate: #0d0d13;
+  --color-plate-elevated: #12121a;
+  --color-plate-hover: #171722;
+  --color-hairline: rgba(255, 255, 255, 0.08);
+  --color-hairline-strong: rgba(255, 255, 255, 0.16);
+
+  --color-crimson: #ef233c;
+  --color-crimson-deep: #9b0f22;
+  --color-amber: #f59e0b;
+  --color-emerald: #10b981;
+  --color-steel: #94a3b8;
+  --color-ice: #f2f2f5;
+}
+
+@layer base {
+  html {
+    background-color: #040406;
+    color: #f2f2f5;
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: #040406;
+    color: #f2f2f5;
+    overflow-x: hidden;
+    min-height: 100vh;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono {
+    font-family: var(--font-mono);
+  }
+
+  /* Custom sleek obsidian scrollbar */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #060609;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.14);
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(239, 35, 60, 0.55);
+  }
+}
+
+/* Doomsday architectural micro-grid background */
+.doomsday-grid {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+.doomsday-grid-fine {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.022) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+/* Subtle CRT / tactical scanline veil */
+.scanline-overlay {
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 2px,
+    rgba(255, 255, 255, 0.012) 3px,
+    rgba(255, 255, 255, 0.012) 4px
+  );
+  pointer-events: none;
+}
+
+/* Noise grain texture */
+.noise-veil {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.05) 0.5px, transparent 0.5px);
+  background-size: 4px 4px;
+  opacity: 0.25;
+  pointer-events: none;
+}
+
+/* Carbon bevel plate */
+.carbon-plate {
+  background: linear-gradient(160deg, rgba(20, 20, 28, 0.92) 0%, rgba(9, 9, 13, 0.96) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.085);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 20px 50px -24px rgba(0, 0, 0, 0.9);
+}
+
+.carbon-plate-active {
+  border-color: rgba(239, 35, 60, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 0 0 1px rgba(239, 35, 60, 0.14),
+    0 20px 60px -20px rgba(239, 35, 60, 0.2);
+}
+
+/* Specular animated shimmer for CTAs */
+@keyframes sweep {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(240%) skewX(-18deg);
+  }
+}
+
+.btn-sweep {
+  position: relative;
+  overflow: hidden;
+}
+.btn-sweep::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.24),
+    transparent
+  );
+  transform: translateX(-120%) skewX(-18deg);
+  pointer-events: none;
+}
+.btn-sweep:hover::after {
+  animation: sweep 0.85s ease forwards;
+}
+
+/* Radar sweep */
+@keyframes radar-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-radar {
+  animation: radar-spin 9s linear infinite;
+}
+
+/* Pulse ring for threat indicators */
+@keyframes threat-ping {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.75;
+  }
+  70% {
+    transform: scale(2.15);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.15);
+    opacity: 0;
+  }
+}
+
+.animate-threat-ping {
+  animation: threat-ping 2.2s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+/* Vertical scan beam */
+@keyframes scan-beam {
+  0% {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.6;
+  }
+  85% {
+    opacity: 0.6;
+  }
+  100% {
+    transform: translateY(420%);
+    opacity: 0;
+  }
+}
+
+.animate-scan-beam {
+  animation: scan-beam 5.5s ease-in-out infinite;
+}
+
+/* Marquee ticker */
+@keyframes marquee-scroll {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-marquee {
+  animation: marquee-scroll 34s linear infinite;
+}
+.animate-marquee:hover {
+  animation-play-state: paused;
+}
+
+/* Data packet dash animation for lineage SVG */
+@keyframes flow-dash {
+  to {
+    stroke-dashoffset: -36;
+  }
+}
+
+.animate-flow-dash {
+  stroke-dasharray: 6 12;
+  animation: flow-dash 1.2s linear infinite;
+}
+
+.animate-flow-dash-slow {
+  stroke-dasharray: 8 10;
+  animation: flow-dash 2s linear infinite;
+}
+
+/* Subtle crimson edge glow text */
+.text-glow-crimson {
+  text-shadow: 0 0 28px rgba(239, 35, 60, 0.45);
+}
+
+.text-glow-emerald {
+  text-shadow: 0 0 22px rgba(16, 185, 129, 0.4);
+}
+
+/* Tabular numeric alignment for ticking clocks & INR counters */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Print styles for Structured Compliance Readiness Reports */
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+  body {
+    background: #ffffff !important;
+    color: #0a0a0d !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-surface {
+    background: #ffffff !important;
+    color: #0a0a0d !important;
+    border-color: #d4d4d8 !important;
+    box-shadow: none !important;
+  }
+  .print-surface * {
+    color: #111115 !important;
+    border-color: #d4d4d8 !important;
+  }
+}

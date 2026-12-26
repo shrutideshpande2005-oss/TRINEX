@@ -1,0 +1,298 @@
+import React, { useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  Languages,
+  ShieldCheck,
+  UserCheck,
+  Clock,
+} from 'lucide-react';
+import { useGovernance } from '../../store/GovernanceContext';
+import { MULTILINGUAL_NOTICES } from '../../data/initialData';
+import type { ConsentRecord } from '../../types/governance';
+import { SpotlightCard } from '../ui/TacticalUI';
+import clsx from 'clsx';
+
+const LANGS: ConsentRecord['language'][] = ['English', 'Hindi', 'Tamil', 'Marathi', 'Bengali', 'Telugu'];
+
+export const ConsentView: React.FC = () => {
+  const { consents, dsrs, patchConsent, advanceDsr } = useGovernance();
+  const [previewLang, setPreviewLang] = useState<ConsentRecord['language']>('English');
+  const [noticeAccepted, setNoticeAccepted] = useState<null | 'accepted' | 'withdrawn'>(null);
+
+  const notice = MULTILINGUAL_NOTICES[previewLang];
+  const openDsrs = dsrs.filter((r) => r.status !== 'resolved').length;
+  const darkCount = consents.filter((c) => c.darkPatternFlag).length;
+
+  return (
+    <div className="space-y-6">
+      {/* Top KPI Row */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <SpotlightCard className="p-4">
+          <div className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-zinc-500">
+            Active Consent Tokens
+          </div>
+          <div className="mt-1 font-display text-2xl font-bold text-white">38.5M</div>
+          <div className="mt-0.5 font-mono text-[10px] text-[#34d399]">5 live journeys</div>
+        </SpotlightCard>
+        <SpotlightCard glowColor={darkCount > 0 ? 'crimson' : 'emerald'} className="p-4">
+          <div className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-zinc-500">
+            Dark Pattern Alerts
+          </div>
+          <div className="mt-1 font-display text-2xl font-bold text-white">{darkCount}</div>
+          <div className="mt-0.5 font-mono text-[10px] text-[#ff6b7d]">
+            {darkCount > 0 ? 'Violates DPDP Sec 6(1)' : 'All notices clean'}
+          </div>
+        </SpotlightCard>
+        <SpotlightCard glowColor="amber" className="p-4">
+          <div className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-zinc-500">
+            Open DSR / Erasure
+          </div>
+          <div className="mt-1 font-display text-2xl font-bold text-white">{openDsrs}</div>
+          <div className="mt-0.5 font-mono text-[10px] text-[#fbbf24]">Cascading to processors</div>
+        </SpotlightCard>
+        <SpotlightCard className="p-4">
+          <div className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-zinc-500">
+            Supported Languages
+          </div>
+          <div className="mt-1 font-display text-2xl font-bold text-white">6+</div>
+          <div className="mt-0.5 font-mono text-[10px] text-zinc-400">Eighth Schedule ready</div>
+        </SpotlightCard>
+      </div>
+
+      {/* Consent Ledger + Multilingual Rule 3 Preview */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+        <SpotlightCard interactive={false} className="xl:col-span-7 p-6">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-zinc-500">
+                Purpose Registry
+              </div>
+              <h2 className="font-display text-base font-semibold text-white mt-0.5">
+                Consent Lifecycle &amp; Dark-Pattern Audit
+              </h2>
+            </div>
+            <UserCheck className="h-4 w-4 text-zinc-500" />
+          </div>
+
+          <div className="space-y-3">
+            {consents.map((c) => (
+              <div
+                key={c.id}
+                className={clsx(
+                  'rounded-xl border p-4 transition',
+                  c.darkPatternFlag
+                    ? 'border-[#ef233c]/40 bg-[#ef233c]/[0.06]'
+                    : 'border-white/[0.08] bg-white/[0.02]'
+                )}
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-mono text-[10px] text-zinc-500">{c.id}</span>
+                      <span className="text-xs font-semibold text-white">{c.purpose}</span>
+                      {c.darkPatternFlag ? (
+                        <span className="inline-flex items-center gap-1 rounded bg-[#ef233c]/20 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#ff6b7d]">
+                          <AlertTriangle className="h-2.5 w-2.5" /> DARK PATTERN
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded bg-[#10b981]/20 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#34d399]">
+                          <ShieldCheck className="h-2.5 w-2.5" /> RULE 3 OK
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-1.5 font-mono text-[10px] text-zinc-400">
+                      {c.channel} · {c.language} · {c.noticeVersion}
+                    </div>
+                    <div className="mt-1 font-mono text-[10px] text-zinc-500">
+                      Active: <strong className="text-zinc-200">{(c.activeCount / 1e6).toFixed(2)}M</strong> ·
+                      Withdrawn: <strong className="text-zinc-300">{(c.withdrawnCount / 1e3).toFixed(1)}K</strong>
+                    </div>
+                  </div>
+                  {c.darkPatternFlag && (
+                    <button
+                      onClick={() => patchConsent(c.id)}
+                      className="btn-sweep shrink-0 rounded-lg border border-[#10b981]/40 bg-[#10b981]/15 px-3 py-2 text-[11px] font-semibold text-[#34d399] hover:bg-[#10b981]/25 transition cursor-pointer"
+                    >
+                      Patch Notice
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </SpotlightCard>
+
+        {/* Multilingual Notice Preview */}
+        <SpotlightCard glowColor="emerald" className="xl:col-span-5 p-6 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#34d399]">
+                  Rule 3 Simulator
+                </div>
+                <h2 className="font-display text-base font-semibold text-white mt-0.5">
+                  Multilingual Notice Preview
+                </h2>
+              </div>
+              <Languages className="h-4 w-4 text-[#34d399]" />
+            </div>
+
+            <div className="flex flex-wrap gap-1.5 mb-4">
+              {LANGS.map((l) => (
+                <button
+                  key={l}
+                  onClick={() => {
+                    setPreviewLang(l);
+                    setNoticeAccepted(null);
+                  }}
+                  className={clsx(
+                    'rounded-lg border px-2.5 py-1 font-mono text-[10px] transition cursor-pointer',
+                    previewLang === l
+                      ? 'border-white/30 bg-white text-[#060609] font-bold'
+                      : 'border-white/10 bg-white/[0.03] text-zinc-400 hover:text-white'
+                  )}
+                >
+                  {l}
+                </button>
+              ))}
+            </div>
+
+            <div className="rounded-xl border border-white/12 bg-[#050508] p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[9.5px] uppercase tracking-wider text-zinc-500">
+                  BharatGrid Notice v3.5
+                </span>
+                <span className="rounded bg-[#10b981]/15 px-1.5 py-0.5 font-mono text-[9px] text-[#34d399]">
+                  Unbundled
+                </span>
+              </div>
+              <h3 className="font-display text-sm font-bold text-white leading-snug">
+                {notice.title}
+              </h3>
+              <p className="text-xs leading-relaxed text-zinc-300">{notice.body}</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
+                <button
+                  onClick={() => setNoticeAccepted('accepted')}
+                  className="rounded-lg bg-[#10b981] px-3 py-2 text-[11px] font-semibold text-[#04140d] hover:bg-[#34d399] transition cursor-pointer"
+                >
+                  {notice.ctaAccept}
+                </button>
+                <button
+                  onClick={() => setNoticeAccepted('withdrawn')}
+                  className="rounded-lg border border-white/15 bg-white/[0.04] px-3 py-2 text-[11px] font-medium text-zinc-200 hover:border-[#ef233c]/50 hover:text-[#ff6b7d] transition cursor-pointer"
+                >
+                  {notice.ctaWithdraw}
+                </button>
+              </div>
+              {noticeAccepted && (
+                <div
+                  className={clsx(
+                    'rounded-lg border px-3 py-2 font-mono text-[10px]',
+                    noticeAccepted === 'accepted'
+                      ? 'border-[#10b981]/35 bg-[#10b981]/10 text-[#34d399]'
+                      : 'border-[#ef233c]/35 bg-[#ef233c]/10 text-[#ff6b7d]'
+                  )}
+                >
+                  {noticeAccepted === 'accepted'
+                    ? '✓ Signed consent artifact recorded in immutable ledger (SHA-256).'
+                    : '✓ Withdrawal broadcast queued to 4 downstream processors.'}
+                </div>
+              )}
+            </div>
+          </div>
+        </SpotlightCard>
+      </div>
+
+      {/* Data Principal Rights & Grievance Queue */}
+      <SpotlightCard interactive={false} className="p-6">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-zinc-500">
+              DPDP Sections 11–14
+            </div>
+            <h2 className="font-display text-base font-semibold text-white mt-0.5">
+              Data Principal Rights (Erasure, Access &amp; Grievance Queue)
+            </h2>
+          </div>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-white/[0.08] font-mono text-[10px] uppercase tracking-[0.15em] text-zinc-500">
+                <th className="py-3 pr-4">Ticket</th>
+                <th className="py-3 px-4">Principal</th>
+                <th className="py-3 px-4">Request Type</th>
+                <th className="py-3 px-4">Channel</th>
+                <th className="py-3 px-4">SLA Clock</th>
+                <th className="py-3 px-4">Stage</th>
+                <th className="py-3 pl-4 text-right">Workflow</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-white/[0.06] text-xs">
+              {dsrs.map((r) => (
+                <tr key={r.id} className="hover:bg-white/[0.025] transition">
+                  <td className="py-3.5 pr-4 font-mono text-zinc-300">{r.id}</td>
+                  <td className="py-3.5 px-4">
+                    <div className="font-semibold text-white">{r.name}</div>
+                    <div className="font-mono text-[10px] text-zinc-500">{r.principalMasked}</div>
+                  </td>
+                  <td className="py-3.5 px-4">
+                    <span className="rounded border border-white/12 bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] text-zinc-200">
+                      {r.type}
+                    </span>
+                  </td>
+                  <td className="py-3.5 px-4 text-zinc-400">{r.channel}</td>
+                  <td className="py-3.5 px-4">
+                    <span
+                      className={clsx(
+                        'inline-flex items-center gap-1 font-mono text-[11px]',
+                        r.status === 'resolved'
+                          ? 'text-[#34d399]'
+                          : r.slaHoursRemaining <= 6
+                          ? 'text-[#ff6b7d] font-bold'
+                          : 'text-[#fbbf24]'
+                      )}
+                    >
+                      <Clock className="h-3 w-3" />
+                      {r.status === 'resolved' ? 'CLOSED' : `${r.slaHoursRemaining}h left`}
+                    </span>
+                  </td>
+                  <td className="py-3.5 px-4">
+                    <span
+                      className={clsx(
+                        'rounded-md border px-2 py-0.5 font-mono text-[9.5px] uppercase font-bold',
+                        r.status === 'resolved'
+                          ? 'border-[#10b981]/35 bg-[#10b981]/15 text-[#34d399]'
+                          : r.status === 'cascading'
+                          ? 'border-[#f59e0b]/35 bg-[#f59e0b]/15 text-[#fbbf24]'
+                          : 'border-white/15 bg-white/[0.05] text-zinc-300'
+                      )}
+                    >
+                      {r.status.replace('_', ' ')}
+                    </span>
+                  </td>
+                  <td className="py-3.5 pl-4 text-right">
+                    {r.status === 'resolved' ? (
+                      <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[#34d399]">
+                        <CheckCircle2 className="h-3.5 w-3.5" /> Receipt Sent
+                      </span>
+                    ) : (
+                      <button
+                        onClick={() => advanceDsr(r.id)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.05] px-3 py-1.5 text-[11px] font-medium text-white hover:border-[#10b981]/50 hover:text-[#34d399] transition cursor-pointer"
+                      >
+                        Advance <ArrowRight className="h-3 w-3" />
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </SpotlightCard>
+    </div>
+  );
+};
