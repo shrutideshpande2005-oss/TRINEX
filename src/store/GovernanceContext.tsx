@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { api, ApiError, setAccessToken } from '../services/api';
 import type {
   AuditLogEntry,
+  AssessmentChanges,
   ClaimProofControl,
   ClaimStatus,
   ComputedMetrics,
@@ -27,8 +28,20 @@ const EMPTY_METRICS: ComputedMetrics = {
   dpdpScore: null,
   certInScore: null,
   defconLevel: null,
-  defconLabel: 'NOT ASSESSED',
+  defconLabel: 'Not assessed',
   defconTone: 'neutral',
+  evidenceCoverage: 0,
+  assessmentChanges: {
+    hasPreviousAssessment: false,
+    currentScore: null,
+    previousScore: null,
+    scoreChange: null,
+    latestAssessmentAt: null,
+    previousAssessmentAt: null,
+    newlyFailed: [],
+    newlyFixed: [],
+    newVendorRisks: [],
+  } satisfies AssessmentChanges,
   penaltyExposureCr: 0,
   openDrifts: 0,
   criticalDrifts: 0,
@@ -98,6 +111,7 @@ interface GovernanceContextValue {
   remediateDrift: (id: string, opts?: { remediationNote?: string; externalVerified?: boolean }) => Promise<void>;
   simulateDrift: () => Promise<void>;
   runDriftDetection: () => Promise<void>;
+  runAssessmentNow: () => Promise<void>;
   addAsset: (asset: Omit<DataAsset, 'id' | 'lastScanned'>) => Promise<void>;
   toggleAssetProp: (id: string, prop: 'encrypted' | 'consentMapped' | 'ntpSynced' | 'logsInIndia180d') => Promise<void>;
   addVendor: (vendor: Omit<VendorRecord, 'id' | 'lastAudited' | 'riskScore'>) => Promise<void>;
@@ -114,6 +128,7 @@ interface GovernanceContextValue {
     note?: string;
   }) => Promise<void>;
   advanceDsr: (id: string) => Promise<void>;
+  resolveErasureDsr: (id: string, proofType: 'rescan' | 'deletion_record', file: File) => Promise<void>;
   addFlowNode: (node: Omit<FlowNode, 'id'>) => Promise<void>;
   addFlowEdge: (edge: { from: string; to: string; label: string; encrypted: boolean; consentVerified: boolean; crossBorder?: boolean }) => Promise<void>;
   toggleFlowEdge: (id: string, prop: 'encrypted' | 'consentVerified') => Promise<void>;
@@ -364,6 +379,14 @@ export const GovernanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }
   }, [refreshAll, pushToast, runAction]);
 
+  const runAssessmentNow = useCallback(async () => {
+    const res = await runAction(() => api.evaluate(), 'Assessment Failed');
+    if (res) {
+      await refreshAll();
+      pushToast('Assessment Complete', res.message || 'A new readiness snapshot was recorded.', 'emerald');
+    }
+  }, [refreshAll, pushToast, runAction]);
+
   const addAsset = useCallback(
     async (asset: Omit<DataAsset, 'id' | 'lastScanned'>) => {
       const res = await runAction(() => api.createAsset(asset), 'Asset Intake Failed');
@@ -457,6 +480,20 @@ export const GovernanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       if (res) {
         await refreshAll();
         pushToast('DSR Workflow Advanced', res.message || id, 'emerald');
+      }
+    },
+    [refreshAll, pushToast, runAction]
+  );
+
+  const resolveErasureDsr = useCallback(
+    async (id: string, proofType: 'rescan' | 'deletion_record', file: File) => {
+      const res = await runAction(
+        () => api.resolveErasureDsr(id, proofType, file),
+        'Erasure Resolution Failed'
+      );
+      if (res) {
+        await refreshAll();
+        pushToast('Erasure Request Resolved', 'Self-submitted evidence recorded for review.', 'emerald');
       }
     },
     [refreshAll, pushToast, runAction]
@@ -627,6 +664,7 @@ export const GovernanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     remediateDrift,
     simulateDrift,
     runDriftDetection,
+    runAssessmentNow,
     addAsset,
     toggleAssetProp,
     addVendor,
@@ -635,6 +673,7 @@ export const GovernanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     patchConsent,
     addDsr,
     advanceDsr,
+    resolveErasureDsr,
     addFlowNode,
     addFlowEdge,
     toggleFlowEdge,

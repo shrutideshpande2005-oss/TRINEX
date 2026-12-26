@@ -63,6 +63,27 @@ def _to_float(val: Any) -> float | None:
     return None
 
 
+def _to_retention_days(val: Any) -> float | None:
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        days = float(val)
+        return days if math.isfinite(days) else None
+    if not isinstance(val, str):
+        return None
+
+    match = re.fullmatch(
+        r"\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*(days?|hours?|h)?\s*",
+        val,
+        re.IGNORECASE,
+    )
+    if not match:
+        return None
+    value = float(match.group(1))
+    if not math.isfinite(value):
+        return None
+    unit = (match.group(2) or "days").lower()
+    return value / 24 if unit in {"hour", "hours", "h"} else value
+
+
 def _flatten_dict(obj: Any, prefix: str = "") -> Dict[str, Any]:
     out: Dict[str, Any] = {}
     if isinstance(obj, dict):
@@ -225,8 +246,16 @@ def _eval_encryption(kv: Dict[str, Any], checks: List[Dict[str, Any]]) -> None:
 
 def _eval_logging(kv: Dict[str, Any], checks: List[Dict[str, Any]]) -> None:
     _, ret_val = _find_any(kv, ["retention_days", "log_retention_days", "retention", "ttl_days"])
-    days = _to_float(ret_val)
-    if days is not None:
+    days = _to_retention_days(ret_val)
+    if ret_val is not None and days is None:
+        _add_check(
+            checks,
+            "180-day log retention",
+            "warn",
+            None,
+            "Retention must be a number, optionally followed by days, hours, or h.",
+        )
+    elif days is not None:
         if days >= 180:
             _add_check(checks, "180-day log retention", "pass", int(days), f"Retention of {int(days)} days meets CERT-In 180-day mandate.")
         else:

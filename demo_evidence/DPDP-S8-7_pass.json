@@ -1,0 +1,5 @@
+{
+  "retention_days": 180,
+  "required_retention_days": 365,
+  "auto_purge_enabled": true
+}

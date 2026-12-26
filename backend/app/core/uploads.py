@@ -39,7 +39,12 @@ def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-async def read_and_validate_evidence_upload(file: UploadFile) -> Tuple[str, str, str, bytes, str]:
+async def read_and_validate_evidence_upload(
+    file: UploadFile,
+    *,
+    allowed_extensions: set[str] | None = None,
+    max_bytes: int | None = None,
+) -> Tuple[str, str, str, bytes, str]:
     """
     Validate and read uploaded evidence file safely.
     Returns (safe_filename, file_format, content_type, raw_bytes, sha256_hex).
@@ -47,13 +52,15 @@ async def read_and_validate_evidence_upload(file: UploadFile) -> Tuple[str, str,
     settings = get_settings()
     safe_name = sanitize_filename(file.filename)
     ext = Path(safe_name).suffix.lower()
+    permitted_extensions = allowed_extensions or ALLOWED_EXTENSIONS
+    upload_limit = min(settings.max_evidence_bytes, max_bytes) if max_bytes is not None else settings.max_evidence_bytes
 
-    if ext not in ALLOWED_EXTENSIONS:
+    if ext not in permitted_extensions:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
                 f"Unsupported evidence file type '{ext or 'none'}'. "
-                f"Allowed formats: {', '.join(sorted(ALLOWED_EXTENSIONS))}"
+                f"Allowed formats: {', '.join(sorted(permitted_extensions))}"
             ),
         )
 
@@ -64,10 +71,10 @@ async def read_and_validate_evidence_upload(file: UploadFile) -> Tuple[str, str,
         if not chunk:
             break
         total += len(chunk)
-        if total > settings.max_evidence_bytes:
+        if total > upload_limit:
             raise HTTPException(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                detail=f"Evidence file exceeds maximum allowed size of {settings.max_evidence_bytes // (1024 * 1024)} MB.",
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail=f"Evidence file exceeds maximum allowed size of {upload_limit // (1024 * 1024)} MB.",
             )
         chunks.append(chunk)
 

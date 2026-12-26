@@ -113,7 +113,7 @@ export const ReportsView: React.FC = () => {
           {[
             { label: 'DPDP 2023 Score', val: metrics.dpdpScore === null ? '—' : `${metrics.dpdpScore}%` },
             { label: 'CERT-In 2022 Score', val: metrics.certInScore === null ? '—' : `${metrics.certInScore}%` },
-            { label: 'Modeled Exposure', val: `₹${metrics.penaltyExposureCr} Cr` },
+            { label: 'Modeled Exposure', val: metrics.hasData ? `₹${metrics.penaltyExposureCr} Cr` : 'Not assessed' },
             { label: 'Open Drifts', val: String(metrics.openDrifts) },
           ].map((item) => (
             <div key={item.label} className={clsx('rounded-xl border p-4', auditLight ? 'border-zinc-200 bg-zinc-50' : 'border-white/10 bg-white/[0.025]')}>

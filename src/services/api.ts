@@ -105,6 +105,26 @@ export interface ScanApiResponse {
   rawPersisted: boolean;
 }
 
+export interface PiiFileScanApiResponse {
+  fileType: 'csv' | 'json' | 'txt';
+  totalFindings: number;
+  countsByType: Record<string, number>;
+  findings: Array<{
+    type: string;
+    masked: string;
+    sensitivity: 'Critical' | 'High' | 'Moderate';
+    validChecksum: boolean | null;
+    line: number;
+    column: number;
+    endLine: number;
+    endColumn: number;
+  }>;
+  riskScore: number;
+  payloadSha256: string;
+  summaryId: string;
+  rawPersisted: boolean;
+}
+
 export async function downloadReport(kind: "json" | "csv"): Promise<Blob> {
   const headers = new Headers();
   if (memoryToken) headers.set("Authorization", `Bearer ${memoryToken}`);
@@ -141,6 +161,14 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ text, sourceLabel, persistSummary }),
     }),
+  scanPiiFile: (file: File) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return request<PiiFileScanApiResponse>('/scanner/scan-file', {
+      method: 'POST',
+      body: formData,
+    });
+  },
   scanHistory: () => request<PiiScanSummary[]>('/scanner/history'),
 
   // Lineage
@@ -176,6 +204,12 @@ export const api = {
     note?: string;
   }) => request<DsrRequest>('/dsrs', { method: 'POST', body: JSON.stringify(payload) }),
   advanceDsr: (id: string) => request<DsrRequest>(`/dsrs/${id}/advance`, { method: 'POST' }),
+  resolveErasureDsr: (id: string, proofType: 'rescan' | 'deletion_record', file: File) => {
+    const body = new FormData();
+    body.append('proof_type', proofType);
+    body.append('file', file);
+    return request<DsrRequest>(`/dsrs/${id}/resolve-with-proof`, { method: 'POST', body });
+  },
 
   // Vendors
   listVendors: () => request<VendorRecord[]>('/vendors'),

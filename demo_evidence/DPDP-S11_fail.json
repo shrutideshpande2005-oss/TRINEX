@@ -1,0 +1,6 @@
+{
+  "request_id": "SYNTHETIC-002",
+  "sla_breached": true,
+  "sla_hours_remaining": -2,
+  "status": "pending"
+}

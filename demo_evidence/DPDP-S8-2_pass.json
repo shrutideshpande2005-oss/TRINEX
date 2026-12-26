@@ -1,0 +1,7 @@
+{
+  "vendor": "Synthetic Processor",
+  "dpa_signed": true,
+  "breach_sla_hours": 6,
+  "cert_status": "Active",
+  "residency_compliant": true
+}

@@ -33,9 +33,15 @@ import {
   SpotlightCard,
 } from '../ui/TacticalUI';
 import clsx from 'clsx';
+import dpdpS5SampleUrl from '../../../demo_evidence/DPDP-S5_pass.json?url';
 
 export const OverviewView: React.FC<{ onNavigate: (v: ConsoleView) => void }> = ({ onNavigate }) => {
-  const { metrics, drifts, vendors, assets, history, remediateDrift, vendorRiskScore } = useGovernance();
+  const { metrics, drifts, vendors, assets, history, remediateDrift, vendorRiskScore, runAssessmentNow, user } =
+    useGovernance();
+  const [assessmentRunning, setAssessmentRunning] = React.useState(false);
+  const canRunAssessment = ['admin', 'dpo', 'security_engineer'].includes(user?.role || '');
+  const assessmentChanges = metrics.assessmentChanges;
+  const notTested = metrics.evidenceCoverage === 0;
 
   const openDrifts = drifts.filter((d) => !d.resolved);
   const topFixes = [...openDrifts].sort((a, b) => b.penaltyExposureCr - a.penaltyExposureCr).slice(0, 4);
@@ -87,36 +93,61 @@ export const OverviewView: React.FC<{ onNavigate: (v: ConsoleView) => void }> = 
 
   return (
     <div className="space-y-6">
-      {/* Honest Empty-State Onboarding Banner */}
-      {!metrics.hasData && (
+      {/* Start-assessment panel */}
+      {notTested && (
         <SpotlightCard glowColor="amber" className="p-6">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="flex items-start gap-3">
-              <Info className="h-5 w-5 text-[#fbbf24] shrink-0 mt-0.5" />
-              <div>
-                <h2 className="font-display text-base font-bold text-white">
-                  Workspace Ready — No Operational Data Recorded Yet
-                </h2>
-                <p className="mt-1 text-xs text-zinc-400">
-                  All fictional baseline data has been removed. Register your real data assets,
-                  processors, consent flows, or submit Claim vs Proof evidence to calculate live
-                  internal readiness metrics and record real snapshot history.
-                </p>
+          <div className="flex items-start gap-3">
+            <Info className="h-5 w-5 text-[#fbbf24] shrink-0 mt-0.5" />
+            <div>
+              <h2 className="font-display text-xl font-bold text-white">Start assessment</h2>
+              <p className="mt-1 text-sm text-zinc-400">Complete these three steps to create the first readiness result.</p>
+            </div>
+          </div>
+          <div className="mt-5 grid grid-cols-1 gap-3 lg:grid-cols-3">
+            <div className="rounded-xl border border-white/[0.10] bg-white/[0.025] p-4">
+              <div className="font-mono text-[11px] uppercase text-[#fbbf24]">1. Register systems</div>
+              <p className="mt-2 text-sm leading-relaxed text-zinc-300">Add your data stores and vendors.</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button onClick={() => onNavigate('inventory')} className="rounded-lg bg-[#ef233c] px-3 py-2 text-sm font-semibold text-white">
+                  Add data stores
+                </button>
+                <button onClick={() => onNavigate('vendors')} className="rounded-lg border border-white/15 px-3 py-2 text-sm font-semibold text-white">
+                  Add vendors
+                </button>
               </div>
             </div>
-            <div className="flex flex-wrap gap-2 shrink-0">
-              <button
-                onClick={() => onNavigate('inventory')}
-                className="btn-sweep rounded-xl bg-[#ef233c] px-4 py-2 text-xs font-semibold text-white cursor-pointer"
-              >
-                Add First Asset
-              </button>
-              <button
-                onClick={() => onNavigate('matrix')}
-                className="rounded-xl border border-white/15 bg-white/[0.05] px-4 py-2 text-xs font-medium text-white cursor-pointer"
-              >
-                Open Claim vs Proof
-              </button>
+            <div className="rounded-xl border border-white/[0.10] bg-white/[0.025] p-4">
+              <div className="font-mono text-[11px] uppercase text-[#fbbf24]">2. Add claims and evidence</div>
+              <p className="mt-2 text-sm leading-relaxed text-zinc-300">Record claims and upload supporting evidence for the controls.</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button onClick={() => onNavigate('matrix')} className="rounded-lg border border-white/15 px-3 py-2 text-sm font-semibold text-white">
+                  Open Regulatory Matrix
+                </button>
+                <a href={dpdpS5SampleUrl} download="DPDP-S5_passing_sample.json" className="rounded-lg border border-white/15 px-3 py-2 text-sm font-semibold text-[#34d399]">
+                  Download sample
+                </a>
+              </div>
+            </div>
+            <div className="rounded-xl border border-white/[0.10] bg-white/[0.025] p-4">
+              <div className="font-mono text-[11px] uppercase text-[#fbbf24]">3. Run assessment</div>
+              <p className="mt-2 text-sm leading-relaxed text-zinc-300">Calculate the readiness score from the claims and evidence already entered.</p>
+              {canRunAssessment && (
+                <button
+                  type="button"
+                  disabled={assessmentRunning}
+                  onClick={async () => {
+                    setAssessmentRunning(true);
+                    try {
+                      await runAssessmentNow();
+                    } finally {
+                      setAssessmentRunning(false);
+                    }
+                  }}
+                  className="mt-3 rounded-lg bg-[#ef233c] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                >
+                  {assessmentRunning ? 'Running assessment…' : 'Run assessment'}
+                </button>
+              )}
             </div>
           </div>
         </SpotlightCard>
@@ -129,20 +160,25 @@ export const OverviewView: React.FC<{ onNavigate: (v: ConsoleView) => void }> = 
           className="xl:col-span-5 p-6"
         >
           <div className="flex flex-col sm:flex-row items-center gap-6 h-full justify-between">
-            <ReadinessDial
-              score={metrics.overallScore}
-              size={168}
-              stroke={12}
-              label="Internal"
-              sublabel={metrics.defconLabel}
-            />
+            <div className="flex shrink-0 flex-col items-center">
+              <ReadinessDial
+                score={notTested ? null : metrics.overallScore}
+                size={168}
+                stroke={12}
+                label="Internal"
+                sublabel={notTested ? 'Not assessed' : metrics.defconLabel}
+              />
+              <div className="mt-1 text-[10px] text-zinc-400">
+                Evidence coverage: {metrics.evidenceCoverage}%
+              </div>
+            </div>
             <div className="flex-1 w-full space-y-3.5">
               <div>
                 <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-zinc-500">
                   Executive Posture
                 </div>
                 <div className="mt-1 font-display text-lg font-bold text-white">
-                  {metrics.defconLevel ? `DEFCON ${metrics.defconLevel} — ${metrics.defconLabel}` : 'Not Assessed Yet'}
+                  {notTested ? 'Not assessed' : metrics.defconLabel}
                 </div>
                 <p className="mt-1 text-xs text-zinc-400">
                   {metrics.hasData
@@ -154,13 +190,13 @@ export const OverviewView: React.FC<{ onNavigate: (v: ConsoleView) => void }> = 
                 <div className="rounded-lg border border-white/[0.08] bg-white/[0.025] p-2.5">
                   <div className="font-mono text-[9px] uppercase tracking-wider text-zinc-500">DPDP 2023</div>
                   <div className="font-display text-xl font-bold text-white tabular-nums">
-                    {metrics.dpdpScore === null ? '—' : <AnimatedNumber value={metrics.dpdpScore} suffix="%" />}
+                    {notTested || metrics.dpdpScore === null ? 'Not assessed' : <AnimatedNumber value={metrics.dpdpScore} suffix="%" />}
                   </div>
                 </div>
                 <div className="rounded-lg border border-white/[0.08] bg-white/[0.025] p-2.5">
                   <div className="font-mono text-[9px] uppercase tracking-wider text-zinc-500">CERT-In 2022</div>
                   <div className="font-display text-xl font-bold text-white tabular-nums">
-                    {metrics.certInScore === null ? '—' : <AnimatedNumber value={metrics.certInScore} suffix="%" />}
+                    {notTested || metrics.certInScore === null ? 'Not assessed' : <AnimatedNumber value={metrics.certInScore} suffix="%" />}
                   </div>
                 </div>
               </div>
@@ -184,7 +220,7 @@ export const OverviewView: React.FC<{ onNavigate: (v: ConsoleView) => void }> = 
                 Modeled Exposure
               </div>
               <div className="mt-1 font-display text-2xl font-bold text-white tabular-nums">
-                ₹<AnimatedNumber value={metrics.penaltyExposureCr} /> Cr
+                {metrics.hasData ? <>₹<AnimatedNumber value={metrics.penaltyExposureCr} /> Cr</> : 'Not assessed'}
               </div>
               <div className="mt-1 font-mono text-[10px] text-[#ff6b7d]">
                 {metrics.criticalDrifts} critical drifts
@@ -261,7 +297,103 @@ export const OverviewView: React.FC<{ onNavigate: (v: ConsoleView) => void }> = 
         </div>
       </div>
 
+      {!notTested && (
+      <SpotlightCard className="p-5">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+          <div>
+            <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-500">
+              Saved assessment comparison
+            </div>
+            <p className="mt-1 text-[11px] text-zinc-400">
+              Changes are calculated between saved assessments. This is not live monitoring.
+            </p>
+            {assessmentChanges.hasPreviousAssessment && (
+              <p className="mt-1 text-[10px] text-zinc-500">
+                Compared with the previous saved assessment.
+              </p>
+            )}
+          </div>
+          {canRunAssessment && (
+            <button
+              type="button"
+              disabled={assessmentRunning}
+              onClick={async () => {
+                setAssessmentRunning(true);
+                try {
+                  await runAssessmentNow();
+                } finally {
+                  setAssessmentRunning(false);
+                }
+              }}
+              className="shrink-0 rounded-lg bg-[#1d5c85] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
+            >
+              {assessmentRunning ? 'Running assessment…' : 'Run assessment now'}
+            </button>
+          )}
+        </div>
+
+        {assessmentChanges.hasPreviousAssessment ? (
+          <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+            <div className="rounded-lg border border-white/[0.08] bg-white/[0.025] p-3">
+              <div className="text-[10px] uppercase text-zinc-500">Score change</div>
+              <div className="mt-1 text-lg font-semibold text-white">
+                {assessmentChanges.scoreChange === null
+                  ? '—'
+                  : `${assessmentChanges.scoreChange > 0 ? '+' : ''}${assessmentChanges.scoreChange} points`}
+              </div>
+              <div className="text-[10px] text-zinc-500">
+                {assessmentChanges.previousScore}% → {assessmentChanges.currentScore}%
+              </div>
+            </div>
+            <div className="rounded-lg border border-white/[0.08] bg-white/[0.025] p-3">
+              <div className="text-[10px] uppercase text-zinc-500">Newly failed</div>
+              {assessmentChanges.newlyFailed.length ? (
+                assessmentChanges.newlyFailed.map((control) => (
+                  <div key={control.id} className="mt-1 text-xs text-rose-300">
+                    {control.title}
+                  </div>
+                ))
+              ) : (
+                <div className="mt-1 text-xs text-zinc-400">None</div>
+              )}
+            </div>
+            <div className="rounded-lg border border-white/[0.08] bg-white/[0.025] p-3">
+              <div className="text-[10px] uppercase text-zinc-500">Newly fixed</div>
+              {assessmentChanges.newlyFixed.length ? (
+                assessmentChanges.newlyFixed.map((control) => (
+                  <div key={control.id} className="mt-1 text-xs text-emerald-300">
+                    {control.title}
+                  </div>
+                ))
+              ) : (
+                <div className="mt-1 text-xs text-zinc-400">None</div>
+              )}
+            </div>
+            <div className="rounded-lg border border-white/[0.08] bg-white/[0.025] p-3">
+              <div className="text-[10px] uppercase text-zinc-500">New vendor risks</div>
+              {assessmentChanges.newVendorRisks.length ? (
+                assessmentChanges.newVendorRisks.map((risk) => (
+                  <div key={risk.id} className="mt-1 text-xs text-amber-300">
+                    {risk.name} · risk {risk.riskScore}
+                  </div>
+                ))
+              ) : (
+                <div className="mt-1 text-xs text-zinc-400">None</div>
+              )}
+            </div>
+          </div>
+        ) : (
+          <p className="mt-4 text-xs text-zinc-400">
+            {assessmentChanges.currentScore === null
+              ? 'No saved assessments are available yet.'
+              : `Latest saved score: ${assessmentChanges.currentScore}%. Run another assessment to compare changes.`}
+          </p>
+        )}
+      </SpotlightCard>
+      )}
+
       {/* Charts Row */}
+      {!notTested && (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <SpotlightCard glowColor="silver" className="lg:col-span-7 p-6">
           <div className="flex items-center justify-between mb-5">
@@ -357,6 +489,7 @@ export const OverviewView: React.FC<{ onNavigate: (v: ConsoleView) => void }> = 
           </div>
         </SpotlightCard>
       </div>
+      )}
 
       {/* Actionable Bottom Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">

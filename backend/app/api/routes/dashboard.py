@@ -12,7 +12,11 @@ from app.db.models import Organization, ReadinessSnapshot, User
 from app.db.session import get_db
 from app.schemas.common import ApiResponse, METRIC_DISCLAIMER
 from app.schemas.governance import ComputedMetricsOut, SnapshotPointOut
-from app.services.compliance_engine import compute_org_metrics, record_readiness_snapshot
+from app.services.compliance_engine import (
+    compute_org_metrics,
+    get_readiness_assessment_changes,
+    record_readiness_snapshot,
+)
 from app.services.drift_detector import run_automated_drift_detection
 
 router = APIRouter(prefix="/dashboard", tags=["Dashboard Analytics & Snapshots"])
@@ -25,6 +29,7 @@ def dashboard_summary(
     db: Session = Depends(get_db),
 ):
     m = compute_org_metrics(db, org.id)
+    m["assessmentChanges"] = get_readiness_assessment_changes(db, org.id)
     return ApiResponse(data=ComputedMetricsOut(**m), disclaimer=METRIC_DISCLAIMER)
 
 
@@ -71,6 +76,7 @@ def run_evaluation(
     record_readiness_snapshot(db, org.id, reason="manual_evaluation")
     db.commit()
     m = compute_org_metrics(db, org.id)
+    m["assessmentChanges"] = get_readiness_assessment_changes(db, org.id)
     return ApiResponse(
         data=ComputedMetricsOut(**m),
         message="Compliance evaluation completed and snapshot recorded.",

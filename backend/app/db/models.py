@@ -154,6 +154,10 @@ class DsrRequest(Base):
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="pending")
     systems_count: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     note: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    erasure_proof_sha256: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    erasure_proof_type: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    erasure_proof_reviewer_email: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    erasure_proof_reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
 
 
@@ -350,6 +354,7 @@ class ReadinessSnapshot(Base):
     open_drifts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     snapshot_reason: Mapped[str] = mapped_column(String(120), nullable=False, default="evaluation")
     snapshot_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    assessment_details: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
 
 

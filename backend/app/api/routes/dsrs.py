@@ -2,13 +2,14 @@ from __future__ import annotations
 
 from datetime import timedelta
 from typing import List
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_org, get_current_user, require_roles
 from app.core.ids import iso_utc, new_id, utcnow
 from app.core.security import WRITE_ROLES
+from app.core.uploads import read_and_validate_evidence_upload
 from app.db.models import DsrRequest, Organization, User
 from app.db.session import get_db
 from app.schemas.common import ApiResponse, MessageResponse
@@ -39,6 +40,11 @@ def _serialize_dsr(r: DsrRequest) -> DsrOut:
         status=r.status,
         systemsCount=r.systems_count,
         note=r.note,
+        erasureProofSha256=r.erasure_proof_sha256,
+        erasureProofType=r.erasure_proof_type,
+        erasureProofReviewer=r.erasure_proof_reviewer_email,
+        erasureProofReviewedAt=iso_utc(r.erasure_proof_reviewed_at),
+        erasureProofLabel="self-submitted evidence" if r.erasure_proof_sha256 else None,
     )
 
 
@@ -90,6 +96,65 @@ def create_dsr(
     return ApiResponse(data=_serialize_dsr(r), message="DSR ticket logged.")
 
 
+@router.post("/{dsr_id}/resolve-with-proof", response_model=ApiResponse[DsrOut])
+async def resolve_erasure_with_proof(
+    dsr_id: str,
+    proof_type: str = Form(...),
+    file: UploadFile = File(...),
+    org: Organization = Depends(get_current_org),
+    user: User = Depends(require_roles(WRITE_ROLES)),
+    db: Session = Depends(get_db),
+):
+    r = db.execute(
+        select(DsrRequest).where(DsrRequest.id == dsr_id, DsrRequest.org_id == org.id)
+    ).scalar_one_or_none()
+    if r is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="DSR ticket not found.")
+    if r.type != "Erasure":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Proof-based closure is only for erasure requests.")
+    if r.status == "resolved":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Erasure request is already resolved.")
+    if proof_type not in {"rescan", "deletion_record"}:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Proof type must be a re-scan result or deletion record.",
+        )
+
+    try:
+        _, _, _, proof_bytes, proof_sha256 = await read_and_validate_evidence_upload(file)
+        del proof_bytes
+    finally:
+        await file.close()
+
+    now = utcnow()
+    previous_status = r.status
+    r.erasure_proof_sha256 = proof_sha256
+    r.erasure_proof_type = proof_type
+    r.erasure_proof_reviewer_email = user.email
+    r.erasure_proof_reviewed_at = now
+    r.status = "resolved"
+    db.flush()
+    record_readiness_snapshot(db, org.id, reason="erasure_resolved_with_proof")
+    record_audit_event(
+        db,
+        org_id=org.id,
+        actor=user,
+        action="dsr.erasure_resolved_with_proof",
+        resource_type="dsr_request",
+        resource_id=r.id,
+        details={
+            "from": previous_status,
+            "to": "resolved",
+            "proofType": proof_type,
+            "proofSha256": proof_sha256,
+            "evidenceLabel": "self-submitted evidence",
+        },
+    )
+    db.commit()
+    db.refresh(r)
+    return ApiResponse(data=_serialize_dsr(r), message="Erasure request resolved with self-submitted evidence.")
+
+
 @router.patch("/{dsr_id}", response_model=ApiResponse[DsrOut])
 def update_dsr(
     dsr_id: str,
@@ -101,6 +166,11 @@ def update_dsr(
     r = db.execute(select(DsrRequest).where(DsrRequest.id == dsr_id, DsrRequest.org_id == org.id)).scalar_one_or_none()
     if r is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="DSR ticket not found.")
+    if r.type == "Erasure" and payload.status == "resolved":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Erasure requests require an uploaded re-scan result or deletion record for resolution.",
+        )
     if payload.status is not None:
         r.status = payload.status
     if payload.note is not None:
@@ -135,7 +205,13 @@ def advance_dsr(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="DSR ticket not found.")
     idx = _ORDER.index(r.status) if r.status in _ORDER else 0
     prev_status = r.status
-    r.status = _ORDER[min(len(_ORDER) - 1, idx + 1)]
+    next_status = _ORDER[min(len(_ORDER) - 1, idx + 1)]
+    if r.type == "Erasure" and next_status == "resolved":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Erasure requests require an uploaded re-scan result or deletion record for resolution.",
+        )
+    r.status = next_status
     db.flush()
     record_readiness_snapshot(db, org.id, reason="dsr_advanced")
     record_audit_event(

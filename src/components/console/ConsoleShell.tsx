@@ -19,6 +19,7 @@ import {
   ArrowLeft,
   ShieldAlert,
   Command,
+  ChevronDown,
 } from 'lucide-react';
 import clsx from 'clsx';
 import type { ConsoleView } from '../../types/governance';
@@ -61,6 +62,7 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
+  const [demoToolsOpen, setDemoToolsOpen] = useState(false);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -70,6 +72,7 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
       }
       if (e.key === 'Escape') {
         setCmdOpen(false);
+        setDemoToolsOpen(false);
       }
     };
     window.addEventListener('keydown', handler);
@@ -308,7 +311,7 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
             <div className="hidden xl:flex items-center gap-2 rounded-lg border border-[#ef233c]/30 bg-[#ef233c]/[0.08] px-3 py-1.5 font-mono text-[11px]">
               <span className="text-[#ff7d8d] uppercase text-[9.5px] tracking-wider">Exposure</span>
               <span className="font-bold text-white tabular-nums">
-                ₹<AnimatedNumber value={metrics.penaltyExposureCr} /> Cr
+                {metrics.hasData ? <>₹<AnimatedNumber value={metrics.penaltyExposureCr} /> Cr</> : 'Not assessed'}
               </span>
             </div>
 
@@ -321,14 +324,32 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
               />
             </div>
 
-            <button
-              onClick={simulateDrift}
-              className="btn-sweep flex items-center gap-1.5 rounded-lg border border-[#ef233c]/40 bg-[#ef233c]/15 px-3 py-1.5 text-[11px] font-semibold text-[#ff7d8d] hover:bg-[#ef233c]/25 transition active:scale-[0.98] cursor-pointer"
-              title="Simulate a live configuration or regulatory drift event"
-            >
-              <ShieldAlert className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Simulate Drift</span>
-            </button>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setDemoToolsOpen((open) => !open)}
+                className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-1.5 text-[11px] font-semibold text-zinc-300 hover:border-white/30 hover:text-white transition cursor-pointer"
+                aria-expanded={demoToolsOpen}
+              >
+                <span className="hidden sm:inline">Demo tools</span>
+                <ChevronDown className={clsx('h-3.5 w-3.5 transition', demoToolsOpen && 'rotate-180')} />
+              </button>
+              {demoToolsOpen && (
+                <div className="absolute right-0 top-full mt-2 w-52 rounded-xl border border-white/15 bg-[#0a0a10] p-2 shadow-2xl">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDemoToolsOpen(false);
+                      void simulateDrift();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs text-zinc-200 hover:bg-white/[0.06] cursor-pointer"
+                  >
+                    <ShieldAlert className="h-3.5 w-3.5 text-[#ef233c]" />
+                    Simulate drift
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 
