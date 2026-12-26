@@ -28,7 +28,7 @@ import {
   DefconBadge,
   ReadinessDial,
   SpotlightCard,
-  TrinexLogo,
+  PramaanixLogo,
 } from '../ui/TacticalUI';
 import clsx from 'clsx';
 
@@ -180,11 +180,10 @@ const PIPELINE_STEPS = [
 ];
 
 export const LandingShowcase: React.FC<LandingProps> = ({ onLaunchConsole }) => {
-  const { metrics, simulateDrift, remediateDrift, drifts } = useGovernance();
+  const { metrics } = useGovernance();
   const [activePillar, setActivePillar] = useState(0);
   const [selectedPenalty, setSelectedPenalty] = useState(0);
   const currentPillar = PILLARS[activePillar];
-  const firstOpenDrift = drifts.find((d) => !d.resolved);
 
   return (
     <div className="min-h-screen bg-[#040406] text-[#f2f2f5] relative overflow-x-clip">
@@ -197,12 +196,12 @@ export const LandingShowcase: React.FC<LandingProps> = ({ onLaunchConsole }) => 
       {/* Top Glass Navigation */}
       <header className="sticky top-0 z-40 border-b border-white/[0.07] bg-[#040406]/80 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-5 sm:px-8">
-          <TrinexLogo />
+          <PramaanixLogo />
           <nav className="hidden md:flex items-center gap-7 text-xs font-medium tracking-wide text-zinc-400">
             <a href="#pillars" className="hover:text-white transition">Architecture</a>
             <a href="#exposure" className="hover:text-white transition">Penalty Matrix</a>
             <a href="#pipeline" className="hover:text-white transition">Workflow</a>
-            <a href="#oracle" className="hover:text-white transition">TRINEX Oracle</a>
+            <a href="#oracle" className="hover:text-white transition">Pramaanix Oracle</a>
           </nav>
           <div className="flex items-center gap-3">
             <div className="hidden sm:flex">
@@ -234,7 +233,10 @@ export const LandingShowcase: React.FC<LandingProps> = ({ onLaunchConsole }) => 
                 TRK-05 // DPDP PRIVACY GOVERNANCE &amp; REGULATORY RISK READINESS
               </span>
               <span>
-                ACTIVE READINESS: <strong className="text-white">{metrics.overallScore}%</strong>
+                ACTIVE READINESS:{' '}
+                <strong className="text-white">
+                  {metrics.overallScore === null ? 'UNASSESSED' : `${metrics.overallScore}%`}
+                </strong>
               </span>
               <span>
                 OPEN DRIFTS: <strong className="text-[#fbbf24]">{metrics.openDrifts}</strong>
@@ -293,7 +295,7 @@ export const LandingShowcase: React.FC<LandingProps> = ({ onLaunchConsole }) => 
               An uncompromising privacy governance and regulatory risk-readiness platform built
               for Indian enterprises and public institutions. Continuously map personal-data
               inventories, govern vendor risk, intercept configuration drift, and execute 6-hour
-              CERT-In &amp; 72-hour DPBI breach protocols from one black-ops command surface.
+              CERT-In &amp; DPDP detailed breach follow-up readiness from one black-ops command surface.
             </p>
 
             {/* Primary CTAs */}
@@ -368,7 +370,7 @@ export const LandingShowcase: React.FC<LandingProps> = ({ onLaunchConsole }) => 
                     Live Posture Telemetry
                   </div>
                   <div className="font-display text-sm font-semibold text-white mt-0.5">
-                    BharatGrid Financial Corp
+                    {metrics.hasData ? 'Authenticated Workspace' : 'Awaiting Workspace Sign-In'}
                   </div>
                 </div>
                 <DefconBadge
@@ -389,20 +391,22 @@ export const LandingShowcase: React.FC<LandingProps> = ({ onLaunchConsole }) => 
                     size={168}
                     stroke={11}
                     label="Readiness"
-                    sublabel={`DEFCON ${metrics.defconLevel}`}
+                    sublabel={metrics.defconLevel ? `DEFCON ${metrics.defconLevel}` : 'NOT ASSESSED'}
                   />
                 </div>
                 <div className="flex-1 w-full space-y-3">
                   <div className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3">
                     <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-zinc-400">
                       <span>DPDP Act 2023</span>
-                      <span className="text-white font-semibold">{metrics.dpdpScore}%</span>
+                      <span className="text-white font-semibold">
+                        {metrics.dpdpScore === null ? '—' : `${metrics.dpdpScore}%`}
+                      </span>
                     </div>
                     <div className="mt-2 h-1.5 w-full rounded-full bg-white/[0.06] overflow-hidden">
                       <motion.div
                         className="h-full rounded-full bg-gradient-to-r from-[#ef233c] to-[#f59e0b]"
                         initial={{ width: 0 }}
-                        animate={{ width: `${metrics.dpdpScore}%` }}
+                        animate={{ width: `${metrics.dpdpScore ?? 0}%` }}
                         transition={{ duration: 0.7 }}
                       />
                     </div>
@@ -410,13 +414,15 @@ export const LandingShowcase: React.FC<LandingProps> = ({ onLaunchConsole }) => 
                   <div className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3">
                     <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-zinc-400">
                       <span>CERT-In 2022</span>
-                      <span className="text-white font-semibold">{metrics.certInScore}%</span>
+                      <span className="text-white font-semibold">
+                        {metrics.certInScore === null ? '—' : `${metrics.certInScore}%`}
+                      </span>
                     </div>
                     <div className="mt-2 h-1.5 w-full rounded-full bg-white/[0.06] overflow-hidden">
                       <motion.div
                         className="h-full rounded-full bg-gradient-to-r from-[#10b981] to-[#34d399]"
                         initial={{ width: 0 }}
-                        animate={{ width: `${metrics.certInScore}%` }}
+                        animate={{ width: `${metrics.certInScore ?? 0}%` }}
                         transition={{ duration: 0.7 }}
                       />
                     </div>
@@ -447,22 +453,18 @@ export const LandingShowcase: React.FC<LandingProps> = ({ onLaunchConsole }) => 
                 </div>
                 <div className="grid grid-cols-2 gap-2.5">
                   <button
-                    onClick={simulateDrift}
+                    onClick={() => onLaunchConsole('drift')}
                     className="flex items-center justify-center gap-1.5 rounded-lg border border-[#ef233c]/35 bg-[#ef233c]/10 px-3 py-2 text-[11px] font-semibold text-[#ff7d8d] transition hover:bg-[#ef233c]/20 active:scale-[0.98] cursor-pointer"
                   >
                     <ShieldAlert className="h-3.5 w-3.5" />
-                    Inject Drift
+                    Drift Radar
                   </button>
                   <button
-                    onClick={() =>
-                      firstOpenDrift
-                        ? remediateDrift(firstOpenDrift.id)
-                        : onLaunchConsole('drift')
-                    }
+                    onClick={() => onLaunchConsole('matrix')}
                     className="flex items-center justify-center gap-1.5 rounded-lg border border-[#10b981]/35 bg-[#10b981]/10 px-3 py-2 text-[11px] font-semibold text-[#34d399] transition hover:bg-[#10b981]/20 active:scale-[0.98] cursor-pointer"
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" />
-                    {firstOpenDrift ? 'Neutralize Top Drift' : 'Inspect Drifts'}
+                    Claim vs Proof
                   </button>
                 </div>
               </div>
@@ -679,7 +681,7 @@ export const LandingShowcase: React.FC<LandingProps> = ({ onLaunchConsole }) => 
                 </p>
                 <div className="mt-4 rounded-lg border border-white/10 bg-black/50 p-3">
                   <div className="font-mono text-[9px] uppercase tracking-[0.18em] text-zinc-500">
-                    TRINEX Control Mapping
+                    PRAMAANIX Control Mapping
                   </div>
                   <div className="mt-1 text-xs text-[#34d399] font-medium">
                     {PENALTY_TIERS[selectedPenalty].mapped}
@@ -744,7 +746,7 @@ export const LandingShowcase: React.FC<LandingProps> = ({ onLaunchConsole }) => 
         </div>
       </section>
 
-      {/* TRINEX ORACLE + MODULE QUICK LAUNCH GRID */}
+      {/* PRAMAANIX ORACLE + MODULE QUICK LAUNCH GRID */}
       <section id="oracle" className="relative z-10 border-t border-white/[0.07] bg-[#060609]/80 py-20">
         <div className="mx-auto max-w-7xl px-5 sm:px-8">
           <SpotlightCard glowColor="crimson" className="p-8 sm:p-10 mb-10">
@@ -755,7 +757,7 @@ export const LandingShowcase: React.FC<LandingProps> = ({ onLaunchConsole }) => 
                   Intelligent Governance Layer
                 </div>
                 <h2 className="mt-4 font-display text-3xl sm:text-4xl font-bold text-white">
-                  Meet TRINEX Oracle — Live AI Compliance Co-Pilot
+                  Meet Pramaanix Oracle — Live AI Compliance Co-Pilot
                 </h2>
                 <p className="mt-3 text-sm text-zinc-400 leading-relaxed max-w-2xl">
                   Query your real-time inventory, vendor contracts, open configuration drifts, and
@@ -768,7 +770,7 @@ export const LandingShowcase: React.FC<LandingProps> = ({ onLaunchConsole }) => 
                     className="btn-sweep inline-flex items-center gap-2 rounded-xl bg-[#ef233c] px-5 py-3 text-xs font-semibold text-white hover:bg-[#ff2e47] transition cursor-pointer"
                   >
                     <Terminal className="h-4 w-4" />
-                    Ask TRINEX Oracle
+                    Ask Pramaanix Oracle
                   </button>
                   <button
                     onClick={() => onLaunchConsole('lineage')}
@@ -789,12 +791,12 @@ export const LandingShowcase: React.FC<LandingProps> = ({ onLaunchConsole }) => 
                     &gt; <span className="text-white">Show top exposure &amp; fastest score boost</span>
                   </div>
                   <div className="rounded-lg border border-white/[0.08] bg-white/[0.03] p-3 text-zinc-300 space-y-1.5">
-                    <div className="text-[#ff6b7d] font-semibold">
-                      Top Threat: DRF-901 (₹250 Cr ceiling)
+                    <div className="text-[#34d399] font-semibold">
+                      Live DB-Backed Telemetry Query
                     </div>
                     <div className="text-[10.5px] text-zinc-400">
-                      s3-prod-loan-docs-backup lacks KMS AES-256 encryption. Fixing DRF-901 +
-                      patching CNS-202 boosts DPDP score immediately.
+                      Sign in to query your real asset inventory, vendor DPAs, Claim vs Proof
+                      contradictions, and CERT-In readiness posture.
                     </div>
                   </div>
                 </div>
@@ -837,9 +839,9 @@ export const LandingShowcase: React.FC<LandingProps> = ({ onLaunchConsole }) => 
       {/* Footer */}
       <footer className="relative z-10 border-t border-white/[0.07] py-10">
         <div className="mx-auto max-w-7xl px-5 sm:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <TrinexLogo />
+          <PramaanixLogo />
           <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-500 text-center sm:text-right">
-            TRK-05 · Original DPDP &amp; CERT-In Governance Prototype · All telemetry runs locally
+            TRK-05 · DPDP &amp; CERT-In Governance Platform · FastAPI + PostgreSQL / Supabase Backend
           </div>
         </div>
       </footer>

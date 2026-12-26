@@ -1,13 +1,19 @@
 import React, { useState } from 'react';
-import { Building2, CheckCircle2, Globe, ShieldAlert, FileSignature, Clock } from 'lucide-react';
+import { Building2, CheckCircle2, Globe, ShieldAlert, FileSignature, Clock, Plus } from 'lucide-react';
 import { useGovernance } from '../../store/GovernanceContext';
 import type { VendorRecord } from '../../types/governance';
 import { SlideDrawer, SpotlightCard } from '../ui/TacticalUI';
 import clsx from 'clsx';
 
 export const VendorsView: React.FC = () => {
-  const { vendors, vendorRiskScore, updateVendor } = useGovernance();
+  const { vendors, vendorRiskScore, updateVendor, addVendor } = useGovernance();
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
+  const [vName, setVName] = useState('');
+  const [vCat, setVCat] = useState('Cloud Processor');
+  const [vCountry, setVCountry] = useState('India');
+  const [vDpa, setVDpa] = useState(false);
+  const [vSla, setVSla] = useState(24);
   const selected: VendorRecord | null = vendors.find((v) => v.id === selectedId) || null;
 
   return (
@@ -41,7 +47,26 @@ export const VendorsView: React.FC = () => {
         </SpotlightCard>
       </div>
 
+      <div className="flex justify-end">
+        <button
+          onClick={() => setAddOpen(true)}
+          className="btn-sweep inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2 text-xs font-semibold text-[#050508] cursor-pointer"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          Add Processor
+        </button>
+      </div>
+
       {/* Vendor Risk Cards Grid */}
+      {vendors.length === 0 ? (
+        <SpotlightCard className="p-10 text-center">
+          <Building2 className="h-8 w-8 text-zinc-500 mx-auto mb-3" />
+          <div className="font-display text-base font-semibold text-white">No Vendors Registered Yet</div>
+          <p className="text-xs text-zinc-400 mt-1">
+            Add external processors to compute server-side DPDP Sec 8(2) risk scores.
+          </p>
+        </SpotlightCard>
+      ) : null}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         {vendors.map((v) => {
           const score = vendorRiskScore(v);
@@ -287,6 +312,69 @@ export const VendorsView: React.FC = () => {
             </button>
           </div>
         )}
+      </SlideDrawer>
+
+      <SlideDrawer open={addOpen} onClose={() => setAddOpen(false)} title="Add External Processor">
+        <form
+          className="space-y-4"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!vName.trim()) return;
+            await addVendor({
+              name: vName.trim(),
+              category: vCat,
+              country: vCountry,
+              dataShared: [],
+              principalsImpacted: 0,
+              dpaSigned: vDpa,
+              breachSlaHours: Number(vSla) || 24,
+              certStatus: 'Self-Attested',
+              residencyCompliant: vCountry.toLowerCase() === 'india',
+              subProcessorCount: 0,
+              dpdpSection: 'Sec 8(2)',
+              offboardingFlagged: false,
+            });
+            setVName('');
+            setAddOpen(false);
+          }}
+        >
+          <input
+            required
+            value={vName}
+            onChange={(e) => setVName(e.target.value)}
+            placeholder="Vendor / Processor Name"
+            className="w-full rounded-xl border border-white/12 bg-black/50 px-3.5 py-2.5 text-xs text-white outline-none"
+          />
+          <input
+            value={vCat}
+            onChange={(e) => setVCat(e.target.value)}
+            placeholder="Category"
+            className="w-full rounded-xl border border-white/12 bg-black/50 px-3.5 py-2.5 text-xs text-white outline-none"
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <input
+              value={vCountry}
+              onChange={(e) => setVCountry(e.target.value)}
+              placeholder="Country"
+              className="w-full rounded-xl border border-white/12 bg-black/50 px-3.5 py-2.5 text-xs text-white outline-none"
+            />
+            <input
+              type="number"
+              min={1}
+              value={vSla}
+              onChange={(e) => setVSla(Number(e.target.value))}
+              placeholder="Breach SLA hrs"
+              className="w-full rounded-xl border border-white/12 bg-black/50 px-3.5 py-2.5 text-xs text-white outline-none"
+            />
+          </div>
+          <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+            <input type="checkbox" checked={vDpa} onChange={(e) => setVDpa(e.target.checked)} />
+            Signed DPA executed (DPDP Sec 8(2))
+          </label>
+          <button type="submit" className="w-full rounded-xl bg-[#ef233c] py-2.5 text-xs font-semibold text-white cursor-pointer">
+            Save Vendor &amp; Compute Risk Score
+          </button>
+        </form>
       </SlideDrawer>
     </div>
   );

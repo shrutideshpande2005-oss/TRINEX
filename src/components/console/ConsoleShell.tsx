@@ -13,6 +13,7 @@ import {
   FileBarChart2,
   Search,
   RotateCcw,
+  LogOut,
   Menu,
   X,
   ArrowLeft,
@@ -22,7 +23,7 @@ import {
 import clsx from 'clsx';
 import type { ConsoleView } from '../../types/governance';
 import { useGovernance } from '../../store/GovernanceContext';
-import { AnimatedNumber, DefconBadge, TrinexLogo } from '../ui/TacticalUI';
+import { AnimatedNumber, DefconBadge, PramaanixLogo } from '../ui/TacticalUI';
 
 interface ConsoleShellProps {
   activeView: ConsoleView;
@@ -46,7 +47,7 @@ export const NAV_ITEMS: Array<{
   { id: 'drift', label: 'Drift Radar', section: 'Risk & Defense', icon: Radar, badgeKey: 'openDrifts' },
   { id: 'incidents', label: 'CERT-In & Incidents', section: 'Risk & Defense', icon: Siren, badgeKey: 'activeIncidents' },
   { id: 'matrix', label: 'Regulatory Matrix', section: 'Governance', icon: Scale },
-  { id: 'copilot', label: 'TRINEX Oracle AI', section: 'Governance', icon: Sparkles },
+  { id: 'copilot', label: 'Pramaanix Oracle AI', section: 'Governance', icon: Sparkles },
   { id: 'reports', label: 'Readiness Reports', section: 'Governance', icon: FileBarChart2 },
 ];
 
@@ -56,7 +57,7 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
   onBackToShowcase,
   children,
 }) => {
-  const { metrics, simulateDrift, resetDemoState } = useGovernance();
+  const { metrics, simulateDrift, logout, organization, user, error, loading, refreshAll } = useGovernance();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
@@ -88,7 +89,7 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
     <div className="flex h-full flex-col bg-[#07070b] border-r border-white/[0.07]">
       <div className="flex h-16 items-center justify-between px-5 border-b border-white/[0.07]">
         <button onClick={onBackToShowcase} className="cursor-pointer text-left">
-          <TrinexLogo />
+          <PramaanixLogo />
         </button>
         <button
           onClick={() => setMobileOpen(false)}
@@ -103,31 +104,37 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
         <div className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3">
           <div className="flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.18em] text-zinc-500">
             <span>Monitored Entity</span>
-            <span className="text-[#34d399]">LIVE</span>
+            <span className="text-[#34d399]">{user?.role?.toUpperCase() || 'ACTIVE'}</span>
           </div>
-          <div className="mt-1 text-xs font-semibold text-white">BharatGrid Financial</div>
+          <div className="mt-1 text-xs font-semibold text-white truncate">
+            {organization?.name || 'Organization Workspace'}
+          </div>
           <div className="mt-2.5 flex items-center justify-between text-[10px] font-mono text-zinc-400">
-            <span>Score</span>
+            <span>Internal Score</span>
             <span
               className={clsx(
                 'font-bold',
-                metrics.overallScore >= 80
+                metrics.overallScore === null
+                  ? 'text-zinc-500'
+                  : metrics.overallScore >= 80
                   ? 'text-[#34d399]'
                   : metrics.overallScore >= 62
                   ? 'text-[#fbbf24]'
                   : 'text-[#ff5c70]'
               )}
             >
-              {metrics.overallScore}%
+              {metrics.overallScore === null ? '—' : `${metrics.overallScore}%`}
             </span>
           </div>
           <div className="mt-1 h-1 w-full rounded-full bg-white/[0.06] overflow-hidden">
             <motion.div
               className="h-full rounded-full"
               animate={{
-                width: `${metrics.overallScore}%`,
+                width: `${metrics.overallScore ?? 0}%`,
                 backgroundColor:
-                  metrics.overallScore >= 80
+                  metrics.overallScore === null
+                    ? '#52525b'
+                    : metrics.overallScore >= 80
                     ? '#10b981'
                     : metrics.overallScore >= 62
                     ? '#f59e0b'
@@ -212,11 +219,18 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
           Executive Showcase
         </button>
         <button
-          onClick={resetDemoState}
-          className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-xs text-zinc-500 hover:text-amber-400 hover:bg-white/[0.03] transition cursor-pointer"
+          onClick={refreshAll}
+          className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-xs text-zinc-400 hover:text-white hover:bg-white/[0.04] transition cursor-pointer"
         >
-          <RotateCcw className="h-3.5 w-3.5" />
-          Reset Baseline Data
+          <RotateCcw className={clsx('h-3.5 w-3.5', loading && 'animate-spin')} />
+          Sync Live Telemetry
+        </button>
+        <button
+          onClick={logout}
+          className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-xs text-zinc-500 hover:text-[#ff6b7d] hover:bg-white/[0.03] transition cursor-pointer"
+        >
+          <LogOut className="h-3.5 w-3.5" />
+          Sign Out
         </button>
       </div>
     </div>
@@ -320,6 +334,17 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
 
         {/* Animated View Outlet */}
         <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 max-w-[1440px] w-full mx-auto">
+          {error && (
+            <div className="mb-5 rounded-xl border border-[#ef233c]/40 bg-[#ef233c]/10 px-4 py-3 text-xs text-[#ff8594] flex items-center justify-between gap-3">
+              <span>API Error: {error}</span>
+              <button
+                onClick={refreshAll}
+                className="rounded-lg border border-white/15 bg-white/[0.06] px-3 py-1 font-mono text-[10px] text-white cursor-pointer"
+              >
+                Retry
+              </button>
+            </div>
+          )}
           <AnimatePresence mode="wait">
             <motion.div
               key={activeView}

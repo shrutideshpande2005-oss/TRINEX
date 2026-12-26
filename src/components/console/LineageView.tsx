@@ -6,11 +6,23 @@ import clsx from 'clsx';
 
 export const LineageView: React.FC = () => {
   const { flowNodes, flowEdges, toggleFlowEdge, toggleFlowNode } = useGovernance();
-  const [selectedNodeId, setSelectedNodeId] = useState<string>('n-s3');
+  const [selectedNodeId, setSelectedNodeId] = useState<string>('');
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
 
-  const selectedNode = flowNodes.find((n) => n.id === selectedNodeId);
+  const selectedNode = flowNodes.find((n) => n.id === selectedNodeId) || (!selectedEdgeId ? flowNodes[0] : undefined);
   const selectedEdge = flowEdges.find((e) => e.id === selectedEdgeId);
+
+  if (flowNodes.length === 0) {
+    return (
+      <SpotlightCard className="p-10 text-center">
+        <div className="font-display text-base font-semibold text-white">No Data Flow Lineage Mapped Yet</div>
+        <p className="mt-2 text-xs text-zinc-400 max-w-md mx-auto">
+          Add lineage nodes and edges via the API (<code className="font-mono text-zinc-300">/api/v1/lineage</code>)
+          to visualize personal-data flows, encryption, and cross-border egress across your real systems.
+        </p>
+      </SpotlightCard>
+    );
+  }
 
   const tierLabels = [
     { x: 90, title: 'COLLECTION SOURCES' },

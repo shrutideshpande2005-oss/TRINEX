@@ -1,16 +1,10 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import {
-  INITIAL_ASSETS,
-  INITIAL_CONSENTS,
-  INITIAL_DRIFTS,
-  INITIAL_DSR,
-  INITIAL_FLOW_EDGES,
-  INITIAL_FLOW_NODES,
-  INITIAL_INCIDENTS,
-  INITIAL_VENDORS,
-  SIMULATED_DRIFT_TEMPLATES,
-} from '../data/initialData';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { api, ApiError, setAccessToken } from '../services/api';
 import type {
+  AuditLogEntry,
+  ClaimProofControl,
+  ClaimStatus,
+  ComputedMetrics,
   ConsentRecord,
   DataAsset,
   DriftAlert,
@@ -18,487 +12,640 @@ import type {
   FlowEdge,
   FlowNode,
   IncidentRecord,
+  OrganizationProfile,
+  PiiScanSummary,
+  RegulatoryControl,
+  SnapshotPoint,
   ToastItem,
+  UserProfile,
   VendorRecord,
 } from '../types/governance';
 
-interface GovernanceState {
+const EMPTY_METRICS: ComputedMetrics = {
+  hasData: false,
+  overallScore: null,
+  dpdpScore: null,
+  certInScore: null,
+  defconLevel: null,
+  defconLabel: 'NOT ASSESSED',
+  defconTone: 'neutral',
+  penaltyExposureCr: 0,
+  openDrifts: 0,
+  criticalDrifts: 0,
+  unencryptedAssets: 0,
+  highRiskVendors: 0,
+  pendingDsrs: 0,
+  darkPatternsCount: 0,
+  activeIncidents: 0,
+  activeDrills: 0,
+  totalPrincipals: 0,
+  totalConsentTokens: 0,
+  assetCount: 0,
+  vendorCount: 0,
+  consentCount: 0,
+  ntpCompliantAssets: 0,
+  logsCompliantAssets: 0,
+  claimProofSummary: {
+    verified: 0,
+    contradicted: 0,
+    partially_verified: 0,
+    unverified: 0,
+    not_applicable: 0,
+  },
+  lastAuditStamp: null,
+  disclaimer:
+    'Readiness scores are internal assessment metrics based on organization-entered telemetry and submitted evidence — not legal certification.',
+};
+
+interface GovernanceContextValue {
+  // Auth
+  authLoading: boolean;
+  isAuthenticated: boolean;
+  user: UserProfile | null;
+  organization: OrganizationProfile | null;
+  login: (email: string, password: string) => Promise<void>;
+  register: (payload: { organizationName: string; fullName: string; email: string; password: string }) => Promise<void>;
+  logout: () => Promise<void>;
+
+  // Data loading & errors
+  loading: boolean;
+  error: string | null;
+  refreshAll: () => Promise<void>;
+
+  // Domain state (database-backed — ZERO localStorage business data)
   assets: DataAsset[];
   vendors: VendorRecord[];
   drifts: DriftAlert[];
   dsrs: DsrRequest[];
   consents: ConsentRecord[];
   incidents: IncidentRecord[];
+  controls: RegulatoryControl[];
+  claimProofControls: ClaimProofControl[];
   flowNodes: FlowNode[];
   flowEdges: FlowEdge[];
-  lastAuditStamp: string;
-}
-
-export interface ComputedMetrics {
-  overallScore: number;
-  dpdpScore: number;
-  certInScore: number;
-  defconLevel: 1 | 2 | 3 | 4 | 5;
-  defconLabel: string;
-  defconTone: 'crimson' | 'amber' | 'emerald';
-  penaltyExposureCr: number;
-  openDrifts: number;
-  criticalDrifts: number;
-  unencryptedAssets: number;
-  highRiskVendors: number;
-  pendingDsrs: number;
-  darkPatternsCount: number;
-  activeIncidents: number;
-  totalPrincipals: number;
-}
-
-interface GovernanceContextValue extends GovernanceState {
+  history: SnapshotPoint[];
+  scanHistory: PiiScanSummary[];
+  auditLogs: AuditLogEntry[];
   metrics: ComputedMetrics;
+  lastAuditStamp: string | null;
+
+  // Toasts
   toasts: ToastItem[];
   dismissToast: (id: string) => void;
   pushToast: (title: string, message: string, tone?: ToastItem['tone']) => void;
-  remediateDrift: (id: string) => void;
-  simulateDrift: () => void;
-  addAsset: (asset: Omit<DataAsset, 'id' | 'lastScanned'>) => void;
-  toggleAssetProp: (id: string, prop: 'encrypted' | 'consentMapped' | 'ntpSynced' | 'logsInIndia180d') => void;
-  updateVendor: (id: string, patch: Partial<VendorRecord>, toastMsg?: string) => void;
-  advanceDsr: (id: string) => void;
-  patchConsent: (id: string) => void;
-  toggleFlowEdge: (id: string, prop: 'encrypted' | 'consentVerified') => void;
-  toggleFlowNode: (id: string, prop: 'encrypted' | 'consentBound' | 'ntpSynced') => void;
-  toggleIncidentCheck: (incidentId: string, checkId: string) => void;
-  triggerIncidentDrill: () => void;
-  markIncidentReported: (incidentId: string) => void;
-  resetDemoState: () => void;
+
+  // Mutations
+  remediateDrift: (id: string, opts?: { remediationNote?: string; externalVerified?: boolean }) => Promise<void>;
+  simulateDrift: () => Promise<void>;
+  runDriftDetection: () => Promise<void>;
+  addAsset: (asset: Omit<DataAsset, 'id' | 'lastScanned'>) => Promise<void>;
+  toggleAssetProp: (id: string, prop: 'encrypted' | 'consentMapped' | 'ntpSynced' | 'logsInIndia180d') => Promise<void>;
+  addVendor: (vendor: Omit<VendorRecord, 'id' | 'lastAudited' | 'riskScore'>) => Promise<void>;
+  updateVendor: (id: string, patch: Partial<VendorRecord>, toastMsg?: string) => Promise<void>;
+  addConsent: (consent: Omit<ConsentRecord, 'id' | 'lastUpdated'>) => Promise<void>;
+  patchConsent: (id: string) => Promise<void>;
+  addDsr: (payload: {
+    principalMasked: string;
+    name: string;
+    type: DsrRequest['type'];
+    channel: DsrRequest['channel'];
+    slaHours?: number;
+    systemsCount?: number;
+    note?: string;
+  }) => Promise<void>;
+  advanceDsr: (id: string) => Promise<void>;
+  addFlowNode: (node: Omit<FlowNode, 'id'>) => Promise<void>;
+  addFlowEdge: (edge: { from: string; to: string; label: string; encrypted: boolean; consentVerified: boolean; crossBorder?: boolean }) => Promise<void>;
+  toggleFlowEdge: (id: string, prop: 'encrypted' | 'consentVerified') => Promise<void>;
+  toggleFlowNode: (id: string, prop: 'encrypted' | 'consentBound' | 'ntpSynced') => Promise<void>;
+  toggleIncidentCheck: (incidentId: string, checkId: string) => Promise<void>;
+  triggerIncidentDrill: () => Promise<void>;
+  createRealIncident: (payload: {
+    title: string;
+    vector: string;
+    severity: IncidentRecord['severity'];
+    affectedPrincipals: number;
+    dataExposed: string[];
+  }) => Promise<void>;
+  updateIncidentFiling: (
+    incidentId: string,
+    payload: {
+      filingStatus: IncidentRecord['filingStatus'];
+      certInFilingRef?: string;
+      dpbiFilingRef?: string;
+      externalVerified?: boolean;
+    }
+  ) => Promise<void>;
+  saveControlClaim: (controlId: string, claim: string, status: ClaimStatus) => Promise<ClaimProofControl>;
+  uploadControlEvidence: (
+    controlId: string,
+    file: File,
+    claim?: string,
+    claimStatus?: ClaimStatus
+  ) => Promise<ClaimProofControl>;
   vendorRiskScore: (v: VendorRecord) => number;
-}
-
-const STORAGE_KEY = 'trinex_zero_governance_v1';
-
-const DEFAULT_STATE: GovernanceState = {
-  assets: INITIAL_ASSETS,
-  vendors: INITIAL_VENDORS,
-  drifts: INITIAL_DRIFTS,
-  dsrs: INITIAL_DSR,
-  consents: INITIAL_CONSENTS,
-  incidents: INITIAL_INCIDENTS,
-  flowNodes: INITIAL_FLOW_NODES,
-  flowEdges: INITIAL_FLOW_EDGES,
-  lastAuditStamp: new Date().toISOString(),
-};
-
-function computeVendorRisk(v: VendorRecord): number {
-  let risk = 10;
-  if (!v.dpaSigned) risk += 32;
-  if (!v.residencyCompliant) risk += 22;
-  if (v.breachSlaHours > 6) risk += v.breachSlaHours >= 24 ? 18 : 10;
-  if (v.certStatus === 'Expired') risk += 22;
-  else if (v.certStatus === 'Self-Attested') risk += 12;
-  else if (v.certStatus === 'SOC2 Type II') risk += 4;
-  if (v.subProcessorCount >= 5) risk += 6;
-  if (v.offboardingFlagged) risk = Math.max(risk - 15, 12);
-  return Math.min(99, risk);
 }
 
 const GovernanceContext = createContext<GovernanceContextValue | null>(null);
 
 export const GovernanceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [state, setState] = useState<GovernanceState>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved) as GovernanceState;
-        if (parsed && Array.isArray(parsed.assets) && Array.isArray(parsed.drifts)) {
-          return parsed;
-        }
-      }
-    } catch {
-      // ignore corrupted storage
-    }
-    return DEFAULT_STATE;
-  });
+  const [authLoading, setAuthLoading] = useState(true);
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [organization, setOrganization] = useState<OrganizationProfile | null>(null);
 
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [assets, setAssets] = useState<DataAsset[]>([]);
+  const [vendors, setVendors] = useState<VendorRecord[]>([]);
+  const [drifts, setDrifts] = useState<DriftAlert[]>([]);
+  const [dsrs, setDsrs] = useState<DsrRequest[]>([]);
+  const [consents, setConsents] = useState<ConsentRecord[]>([]);
+  const [incidents, setIncidents] = useState<IncidentRecord[]>([]);
+  const [controls, setControls] = useState<RegulatoryControl[]>([]);
+  const [claimProofControls, setClaimProofControls] = useState<ClaimProofControl[]>([]);
+  const [flowNodes, setFlowNodes] = useState<FlowNode[]>([]);
+  const [flowEdges, setFlowEdges] = useState<FlowEdge[]>([]);
+  const [history, setHistory] = useState<SnapshotPoint[]>([]);
+  const [scanHistory, setScanHistory] = useState<PiiScanSummary[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [metrics, setMetrics] = useState<ComputedMetrics>(EMPTY_METRICS);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
-  const [simIndex, setSimIndex] = useState(0);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // ignore storage quota errors
-    }
-  }, [state]);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const pushToast = useCallback(
-    (title: string, message: string, tone: ToastItem['tone'] = 'neutral') => {
-      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      setToasts((prev) => [...prev.slice(-3), { id, title, message, tone }]);
-      window.setTimeout(() => {
-        setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 4200);
+  const pushToast = useCallback((title: string, message: string, tone: ToastItem['tone'] = 'neutral') => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setToasts((prev) => [...prev.slice(-3), { id, title, message, tone }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4500);
+  }, []);
+
+  const clearDomainState = useCallback(() => {
+    setAssets([]);
+    setVendors([]);
+    setDrifts([]);
+    setDsrs([]);
+    setConsents([]);
+    setIncidents([]);
+    setControls([]);
+    setClaimProofControls([]);
+    setFlowNodes([]);
+    setFlowEdges([]);
+    setHistory([]);
+    setScanHistory([]);
+    setAuditLogs([]);
+    setMetrics(EMPTY_METRICS);
+    setError(null);
+  }, []);
+
+  const refreshAll = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [
+        summaryRes,
+        histRes,
+        assetsRes,
+        vendorsRes,
+        driftsRes,
+        dsrsRes,
+        consentsRes,
+        incidentsRes,
+        lineageRes,
+        controlsRes,
+        cpRes,
+        scanHistRes,
+        auditRes,
+      ] = await Promise.all([
+        api.getSummary(),
+        api.getHistory(),
+        api.listAssets(),
+        api.listVendors(),
+        api.listDrifts(),
+        api.listDsrs(),
+        api.listConsents(),
+        api.listIncidents(),
+        api.getLineage(),
+        api.listControls(),
+        api.listClaimProof(),
+        api.scanHistory(),
+        api.listAuditLogs(100),
+      ]);
+
+      setMetrics(summaryRes.data);
+      setHistory(histRes.data);
+      setAssets(assetsRes.data);
+      setVendors(vendorsRes.data);
+      setDrifts(driftsRes.data);
+      setDsrs(dsrsRes.data);
+      setConsents(consentsRes.data);
+      setIncidents(incidentsRes.data);
+      setFlowNodes(lineageRes.data.nodes);
+      setFlowEdges(lineageRes.data.edges);
+      setControls(controlsRes.data);
+      setClaimProofControls(cpRes.data);
+      setScanHistory(scanHistRes.data);
+      setAuditLogs(auditRes.data);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setUser(null);
+        setOrganization(null);
+        setAccessToken(null);
+        clearDomainState();
+      } else {
+        setError(err instanceof Error ? err.message : 'Failed to load governance data from backend API.');
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [clearDomainState]);
+
+  // Restore HttpOnly cookie session on initial load
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const res = await api.me();
+        if (!active) return;
+        setUser(res.data.user);
+        setOrganization(res.data.organization);
+        await refreshAll();
+      } catch {
+        if (!active) return;
+        setUser(null);
+        setOrganization(null);
+      } finally {
+        if (active) setAuthLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [refreshAll]);
+
+  const login = useCallback(
+    async (email: string, password: string) => {
+      const res = await api.login({ email, password });
+      setAccessToken(res.data.accessToken);
+      setUser(res.data.user);
+      setOrganization(res.data.organization);
+      await refreshAll();
+      pushToast('Signed In', `Connected to ${res.data.organization.name}`, 'emerald');
     },
-    []
+    [refreshAll, pushToast]
   );
 
-  const metrics = useMemo<ComputedMetrics>(() => {
-    const openDriftsList = state.drifts.filter((d) => !d.resolved);
-    const openDrifts = openDriftsList.length;
-    const criticalDrifts = openDriftsList.filter((d) => d.severity === 'critical').length;
-    const unencryptedAssets = state.assets.filter((a) => !a.encrypted).length;
-    const unmappedAssets = state.assets.filter((a) => !a.consentMapped).length;
-    const ntpUnsynced = state.assets.filter((a) => !a.ntpSynced).length;
-    const logsGap = state.assets.filter((a) => !a.logsInIndia180d).length;
-    const highRiskVendors = state.vendors.filter((v) => computeVendorRisk(v) >= 55 && !v.offboardingFlagged).length;
-    const pendingDsrs = state.dsrs.filter((r) => r.status !== 'resolved').length;
-    const darkPatternsCount = state.consents.filter((c) => c.darkPatternFlag).length;
-    const activeIncidents = state.incidents.filter((i) => i.status === 'active').length;
-    const unencryptedEdges = state.flowEdges.filter((e) => !e.encrypted || !e.consentVerified).length;
+  const register = useCallback(
+    async (payload: { organizationName: string; fullName: string; email: string; password: string }) => {
+      const res = await api.register(payload);
+      setAccessToken(res.data.accessToken);
+      setUser(res.data.user);
+      setOrganization(res.data.organization);
+      await refreshAll();
+      pushToast('Workspace Ready', `${res.data.organization.name} initialized with clean state`, 'emerald');
+    },
+    [refreshAll, pushToast]
+  );
 
-    const dpdpDrifts = openDriftsList.filter((d) => d.framework === 'DPDP 2023').length;
-    const certDrifts = openDriftsList.filter((d) => d.framework === 'CERT-In 2022').length;
-
-    let dpdpScore = 98;
-    dpdpScore -= dpdpDrifts * 6;
-    dpdpScore -= unencryptedAssets * 5;
-    dpdpScore -= unmappedAssets * 3.5;
-    dpdpScore -= highRiskVendors * 4.5;
-    dpdpScore -= darkPatternsCount * 4.5;
-    dpdpScore -= Math.max(0, pendingDsrs - 1) * 1.5;
-    dpdpScore -= Math.min(6, unencryptedEdges) * 1;
-    dpdpScore = Math.max(18, Math.min(99, Math.round(dpdpScore)));
-
-    let certInScore = 99;
-    certInScore -= certDrifts * 8;
-    certInScore -= ntpUnsynced * 4.5;
-    certInScore -= logsGap * 5.5;
-    certInScore -= activeIncidents * 6;
-    certInScore -= state.vendors.filter((v) => v.breachSlaHours > 6 && !v.offboardingFlagged).length * 3;
-    certInScore = Math.max(20, Math.min(99, Math.round(certInScore)));
-
-    const overallScore = Math.round(dpdpScore * 0.65 + certInScore * 0.35);
-
-    let penaltyExposureCr = 0;
-    penaltyExposureCr += openDriftsList.reduce((acc, d) => acc + d.penaltyExposureCr, 0);
-    penaltyExposureCr += unencryptedAssets * 18;
-    penaltyExposureCr += highRiskVendors * 22;
-    penaltyExposureCr += darkPatternsCount * 15;
-    // Cap neatly to a realistic multi-violation statutory ceiling display (max ₹650 Cr cumulative exposure across Schedule heads)
-    penaltyExposureCr = Math.min(650, Math.round(penaltyExposureCr));
-
-    let defconLevel: 1 | 2 | 3 | 4 | 5 = 4;
-    let defconLabel = 'GUARDED';
-    let defconTone: 'crimson' | 'amber' | 'emerald' = 'emerald';
-
-    if (overallScore < 48 || activeIncidents > 1) {
-      defconLevel = 1;
-      defconLabel = 'CRITICAL BREACH';
-      defconTone = 'crimson';
-    } else if (overallScore < 64 || criticalDrifts >= 3) {
-      defconLevel = 2;
-      defconLabel = 'SEVERE EXPOSURE';
-      defconTone = 'crimson';
-    } else if (overallScore < 78 || openDrifts >= 3) {
-      defconLevel = 3;
-      defconLabel = 'ELEVATED DRIFT';
-      defconTone = 'amber';
-    } else if (overallScore < 90) {
-      defconLevel = 4;
-      defconLabel = 'HARDENED';
-      defconTone = 'emerald';
-    } else {
-      defconLevel = 5;
-      defconLabel = 'AUDIT LOCKED';
-      defconTone = 'emerald';
+  const logout = useCallback(async () => {
+    try {
+      await api.logout();
+    } catch {
+      // ignore
     }
+    setAccessToken(null);
+    setUser(null);
+    setOrganization(null);
+    clearDomainState();
+    pushToast('Signed Out', 'Session terminated.', 'neutral');
+  }, [clearDomainState, pushToast]);
 
-    const totalPrincipals = state.assets.reduce((acc, a) => acc + a.recordCount, 0);
-
-    return {
-      overallScore,
-      dpdpScore,
-      certInScore,
-      defconLevel,
-      defconLabel,
-      defconTone,
-      penaltyExposureCr,
-      openDrifts,
-      criticalDrifts,
-      unencryptedAssets,
-      highRiskVendors,
-      pendingDsrs,
-      darkPatternsCount,
-      activeIncidents,
-      totalPrincipals,
-    };
-  }, [state]);
-
-  const remediateDrift = useCallback(
-    (id: string) => {
-      let target: DriftAlert | undefined;
-      setState((prev) => {
-        target = prev.drifts.find((d) => d.id === id);
-        if (!target || target.resolved) return prev;
-        const nextDrifts = prev.drifts.map((d) => (d.id === id ? { ...d, resolved: true } : d));
-        const nextAssets = prev.assets.map((a) => {
-          if (a.id !== target?.linkedAssetId) return a;
-          return {
-            ...a,
-            encrypted: target.category === 'Configuration' || target.category === 'Shadow PII' ? true : a.encrypted,
-            logsInIndia180d: target.category === 'Log Integrity' ? true : a.logsInIndia180d,
-            retentionDays: target.category === 'Log Integrity' ? Math.max(a.retentionDays, 180) : a.retentionDays,
-            ntpSynced: target.clause.includes('ii') ? true : a.ntpSynced,
-            consentMapped: target.category === 'Process' || target.category === 'Shadow PII' ? true : a.consentMapped,
-            lastScanned: 'just now',
-          };
-        });
-        const nextConsents = prev.consents.map((c) =>
-          target?.category === 'Consent / UI' && c.id === 'CNS-202'
-            ? { ...c, darkPatternFlag: false, itemized: true, noticeVersion: 'v3.5 (Patched)', lastUpdated: 'just now' }
-            : c
-        );
-        return {
-          ...prev,
-          drifts: nextDrifts,
-          assets: nextAssets,
-          consents: nextConsents,
-          lastAuditStamp: new Date().toISOString(),
-        };
-      });
-      if (target && !target.resolved) {
-        pushToast(
-          'Drift Remediated',
-          `${target.id} neutralized · -₹${target.penaltyExposureCr} Cr modeled exposure`,
-          'emerald'
-        );
+  const runAction = useCallback(
+    async <T,>(fn: () => Promise<T>, onErrorTitle = 'Action Failed'): Promise<T | undefined> => {
+      try {
+        return await fn();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unexpected API error.';
+        pushToast(onErrorTitle, msg, 'crimson');
+        throw err;
       }
     },
     [pushToast]
   );
 
-  const simulateDrift = useCallback(() => {
-    const tpl = SIMULATED_DRIFT_TEMPLATES[simIndex % SIMULATED_DRIFT_TEMPLATES.length];
-    const newId = `DRF-${910 + simIndex}`;
-    setSimIndex((i) => i + 1);
-    setState((prev) => ({
-      ...prev,
-      drifts: [
-        {
-          ...tpl,
-          id: newId,
-          detectedAt: 'just now',
-          resolved: false,
-        },
-        ...prev.drifts,
-      ],
-      lastAuditStamp: new Date().toISOString(),
-    }));
-    pushToast('New Drift Detected', `${newId}: ${tpl.title}`, 'crimson');
-  }, [simIndex, pushToast]);
+  const remediateDrift = useCallback(
+    async (id: string, opts?: { remediationNote?: string; externalVerified?: boolean }) => {
+      const res = await runAction(() => api.remediateDrift(id, opts), 'Remediation Failed');
+      if (res) {
+        await refreshAll();
+        pushToast('Remediation Recorded', res.message || `${id} updated.`, res.data.isSimulated ? 'amber' : 'emerald');
+      }
+    },
+    [refreshAll, pushToast, runAction]
+  );
+
+  const simulateDrift = useCallback(async () => {
+    const res = await runAction(() => api.simulateDrift(), 'Simulation Failed');
+    if (res) {
+      await refreshAll();
+      pushToast('Simulated Drill Created', res.data.title, 'amber');
+    }
+  }, [refreshAll, pushToast, runAction]);
+
+  const runDriftDetection = useCallback(async () => {
+    const res = await runAction(() => api.detectDrifts(), 'Detection Failed');
+    if (res) {
+      await refreshAll();
+      pushToast('Drift Detection Complete', res.message || 'Scan completed.', 'emerald');
+    }
+  }, [refreshAll, pushToast, runAction]);
 
   const addAsset = useCallback(
-    (asset: Omit<DataAsset, 'id' | 'lastScanned'>) => {
-      const id = `AST-${String(state.assets.length + 1).padStart(3, '0')}`;
-      setState((prev) => ({
-        ...prev,
-        assets: [{ ...asset, id, lastScanned: 'just now' }, ...prev.assets],
-        lastAuditStamp: new Date().toISOString(),
-      }));
-      pushToast('Asset Registered', `${asset.name} added to ROPA inventory`, asset.encrypted ? 'emerald' : 'amber');
+    async (asset: Omit<DataAsset, 'id' | 'lastScanned'>) => {
+      const res = await runAction(() => api.createAsset(asset), 'Asset Intake Failed');
+      if (res) {
+        await refreshAll();
+        pushToast('Asset Registered', res.message || `${asset.name} saved to database.`, asset.encrypted ? 'emerald' : 'amber');
+      }
     },
-    [state.assets.length, pushToast]
+    [refreshAll, pushToast, runAction]
   );
 
   const toggleAssetProp = useCallback(
-    (id: string, prop: 'encrypted' | 'consentMapped' | 'ntpSynced' | 'logsInIndia180d') => {
-      setState((prev) => ({
-        ...prev,
-        assets: prev.assets.map((a) =>
-          a.id === id ? { ...a, [prop]: !a[prop], lastScanned: 'just now' } : a
-        ),
-        lastAuditStamp: new Date().toISOString(),
-      }));
-      pushToast('Control Updated', `Toggled ${prop} on ${id}`, 'neutral');
+    async (id: string, prop: 'encrypted' | 'consentMapped' | 'ntpSynced' | 'logsInIndia180d') => {
+      const current = assets.find((a) => a.id === id);
+      if (!current) return;
+      const res = await runAction(() => api.updateAsset(id, { [prop]: !current[prop] }), 'Asset Update Failed');
+      if (res) {
+        await refreshAll();
+        pushToast('Control Flag Updated', `${prop} updated on ${current.name}`, 'neutral');
+      }
     },
-    [pushToast]
+    [assets, refreshAll, pushToast, runAction]
+  );
+
+  const addVendor = useCallback(
+    async (vendor: Omit<VendorRecord, 'id' | 'lastAudited' | 'riskScore'>) => {
+      const res = await runAction(() => api.createVendor(vendor), 'Vendor Intake Failed');
+      if (res) {
+        await refreshAll();
+        pushToast('Processor Added', `${vendor.name} added to TPRM register.`, 'emerald');
+      }
+    },
+    [refreshAll, pushToast, runAction]
   );
 
   const updateVendor = useCallback(
-    (id: string, patch: Partial<VendorRecord>, toastMsg?: string) => {
-      setState((prev) => ({
-        ...prev,
-        vendors: prev.vendors.map((v) =>
-          v.id === id ? { ...v, ...patch, lastAudited: 'just now' } : v
-        ),
-        lastAuditStamp: new Date().toISOString(),
-      }));
-      if (toastMsg) pushToast('Vendor Posture Updated', toastMsg, 'emerald');
+    async (id: string, patch: Partial<VendorRecord>, toastMsg?: string) => {
+      const res = await runAction(() => api.updateVendor(id, patch), 'Vendor Update Failed');
+      if (res) {
+        await refreshAll();
+        pushToast('Vendor Posture Updated', toastMsg || 'Risk score recalculated server-side.', 'emerald');
+      }
     },
-    [pushToast]
+    [refreshAll, pushToast, runAction]
   );
 
-  const advanceDsr = useCallback(
-    (id: string) => {
-      const order: DsrRequest['status'][] = ['pending', 'in_progress', 'cascading', 'resolved'];
-      let nextLabel = '';
-      setState((prev) => ({
-        ...prev,
-        dsrs: prev.dsrs.map((r) => {
-          if (r.id !== id) return r;
-          const idx = order.indexOf(r.status);
-          const next = order[Math.min(order.length - 1, idx + 1)];
-          nextLabel = next;
-          return { ...r, status: next };
-        }),
-        lastAuditStamp: new Date().toISOString(),
-      }));
-      pushToast('DSR Workflow Advanced', `${id} moved to ${nextLabel.replace('_', ' ').toUpperCase()}`, 'emerald');
+  const addConsent = useCallback(
+    async (consent: Omit<ConsentRecord, 'id' | 'lastUpdated'>) => {
+      const res = await runAction(() => api.createConsent(consent), 'Consent Creation Failed');
+      if (res) {
+        await refreshAll();
+        pushToast('Consent Purpose Added', consent.purpose, 'emerald');
+      }
     },
-    [pushToast]
+    [refreshAll, pushToast, runAction]
   );
 
   const patchConsent = useCallback(
-    (id: string) => {
-      setState((prev) => ({
-        ...prev,
-        consents: prev.consents.map((c) =>
-          c.id === id
-            ? {
-                ...c,
-                darkPatternFlag: false,
-                itemized: true,
-                noticeVersion: 'v3.5 (DPDP Rule 3 Verified)',
-                lastUpdated: 'just now',
-              }
-            : c
-        ),
-        lastAuditStamp: new Date().toISOString(),
-      }));
-      pushToast('Notice Hardened', `${id} dark pattern cleared & itemized`, 'emerald');
+    async (id: string) => {
+      const res = await runAction(() => api.patchConsentNotice(id), 'Patch Failed');
+      if (res) {
+        await refreshAll();
+        pushToast('Notice Flag Updated', res.message || 'Internal notice status updated.', 'emerald');
+      }
     },
-    [pushToast]
+    [refreshAll, pushToast, runAction]
+  );
+
+  const addDsr = useCallback(
+    async (payload: {
+      principalMasked: string;
+      name: string;
+      type: DsrRequest['type'];
+      channel: DsrRequest['channel'];
+      slaHours?: number;
+      systemsCount?: number;
+      note?: string;
+    }) => {
+      const res = await runAction(() => api.createDsr(payload), 'DSR Intake Failed');
+      if (res) {
+        await refreshAll();
+        pushToast('DSR Ticket Logged', `${res.data.id} queued`, 'emerald');
+      }
+    },
+    [refreshAll, pushToast, runAction]
+  );
+
+  const advanceDsr = useCallback(
+    async (id: string) => {
+      const res = await runAction(() => api.advanceDsr(id), 'DSR Update Failed');
+      if (res) {
+        await refreshAll();
+        pushToast('DSR Workflow Advanced', res.message || id, 'emerald');
+      }
+    },
+    [refreshAll, pushToast, runAction]
+  );
+
+  const addFlowNode = useCallback(
+    async (node: Omit<FlowNode, 'id'>) => {
+      const res = await runAction(() => api.createNode(node), 'Node Creation Failed');
+      if (res) {
+        await refreshAll();
+        pushToast('Lineage Node Added', node.label, 'emerald');
+      }
+    },
+    [refreshAll, pushToast, runAction]
+  );
+
+  const addFlowEdge = useCallback(
+    async (edge: { from: string; to: string; label: string; encrypted: boolean; consentVerified: boolean; crossBorder?: boolean }) => {
+      const res = await runAction(() => api.createEdge(edge), 'Edge Creation Failed');
+      if (res) {
+        await refreshAll();
+        pushToast('Data Flow Added', edge.label, 'emerald');
+      }
+    },
+    [refreshAll, pushToast, runAction]
   );
 
   const toggleFlowEdge = useCallback(
-    (id: string, prop: 'encrypted' | 'consentVerified') => {
-      setState((prev) => ({
-        ...prev,
-        flowEdges: prev.flowEdges.map((e) => {
-          if (e.id !== id) return e;
-          const updated = { ...e, [prop]: !e[prop] };
-          updated.driftFlag = !(updated.encrypted && updated.consentVerified);
-          return updated;
-        }),
-        lastAuditStamp: new Date().toISOString(),
-      }));
-      pushToast('Data Flow Updated', `Edge ${id} ${prop} state recalculated`, 'neutral');
+    async (id: string, prop: 'encrypted' | 'consentVerified') => {
+      const cur = flowEdges.find((e) => e.id === id);
+      if (!cur) return;
+      const res = await runAction(() => api.updateEdge(id, { [prop]: !cur[prop] }), 'Edge Update Failed');
+      if (res) {
+        await refreshAll();
+        pushToast('Data Flow Updated', `Edge ${id} ${prop} updated.`, 'neutral');
+      }
     },
-    [pushToast]
+    [flowEdges, refreshAll, pushToast, runAction]
   );
 
   const toggleFlowNode = useCallback(
-    (id: string, prop: 'encrypted' | 'consentBound' | 'ntpSynced') => {
-      setState((prev) => ({
-        ...prev,
-        flowNodes: prev.flowNodes.map((n) => (n.id === id ? { ...n, [prop]: !n[prop] } : n)),
-        lastAuditStamp: new Date().toISOString(),
-      }));
-      pushToast('Node Control Updated', `System node ${id} safeguard toggled`, 'emerald');
+    async (id: string, prop: 'encrypted' | 'consentBound' | 'ntpSynced') => {
+      const cur = flowNodes.find((n) => n.id === id);
+      if (!cur) return;
+      const res = await runAction(() => api.updateNode(id, { [prop]: !cur[prop] }), 'Node Update Failed');
+      if (res) {
+        await refreshAll();
+        pushToast('Node Updated', `${cur.label} safeguard toggled.`, 'emerald');
+      }
     },
-    [pushToast]
+    [flowNodes, refreshAll, pushToast, runAction]
   );
 
-  const toggleIncidentCheck = useCallback((incidentId: string, checkId: string) => {
-    setState((prev) => ({
-      ...prev,
-      incidents: prev.incidents.map((inc) =>
-        inc.id !== incidentId
-          ? inc
-          : {
-              ...inc,
-              checklist: inc.checklist.map((c) => (c.id === checkId ? { ...c, done: !c.done } : c)),
-            }
-      ),
-    }));
-  }, []);
-
-  const triggerIncidentDrill = useCallback(() => {
-    const newId = `INC-DRILL-${Math.floor(100 + Math.random() * 899)}`;
-    const drill: IncidentRecord = {
-      id: newId,
-      title: 'Simulated Ransomware Lateral Movement Drill',
-      vector: 'Tabletop Exercise · Compromised VPN Endpoint',
-      severity: 'critical',
-      detectedAtMs: Date.now() - 1000 * 60 * 6,
-      certInWindowHours: 6,
-      dpbWindowHours: 72,
-      affectedPrincipals: 15400,
-      dataExposed: ['Email', 'Mobile', 'Session Tokens'],
-      status: 'active',
-      checklist: [
-        { id: 'd1', label: 'Isolate affected VPN subnet & kill active tokens', done: false },
-        { id: 'd2', label: 'Verify NIC/NPL clock integrity on SIEM ingress', done: false },
-        { id: 'd3', label: 'Dispatch CERT-In 6-hour initial Annexure-I filing', done: false },
-        { id: 'd4', label: 'Brief DPO & legal counsel for DPBI 72-hour notice', done: false },
-      ],
-    };
-    setState((prev) => ({
-      ...prev,
-      incidents: [drill, ...prev.incidents],
-      lastAuditStamp: new Date().toISOString(),
-    }));
-    pushToast('Incident Drill Initiated', `${newId} launched with live 6h / 72h SLA clocks`, 'crimson');
-  }, [pushToast]);
-
-  const markIncidentReported = useCallback(
-    (incidentId: string) => {
-      setState((prev) => ({
-        ...prev,
-        incidents: prev.incidents.map((inc) =>
-          inc.id === incidentId
-            ? {
-                ...inc,
-                status: 'reported',
-                checklist: inc.checklist.map((c) => ({ ...c, done: true })),
-              }
-            : inc
-        ),
-        lastAuditStamp: new Date().toISOString(),
-      }));
-      pushToast('CERT-In & DPBI Filing Logged', `${incidentId} marked REPORTED with audit hash`, 'emerald');
+  const toggleIncidentCheck = useCallback(
+    async (incidentId: string, checkId: string) => {
+      await runAction(() => api.toggleIncidentCheck(incidentId, checkId), 'Checklist Update Failed');
+      await refreshAll();
     },
-    [pushToast]
+    [refreshAll, runAction]
   );
 
-  const resetDemoState = useCallback(() => {
-    setState({ ...DEFAULT_STATE, lastAuditStamp: new Date().toISOString() });
-    localStorage.removeItem(STORAGE_KEY);
-    pushToast('Simulation Reset', 'All telemetry restored to baseline snapshot', 'neutral');
-  }, [pushToast]);
+  const triggerIncidentDrill = useCallback(async () => {
+    const res = await runAction(() => api.triggerDrill(), 'Drill Launch Failed');
+    if (res) {
+      await refreshAll();
+      pushToast('Simulated Drill Started', `${res.data.id} (tagged SIMULATED)`, 'amber');
+    }
+  }, [refreshAll, pushToast, runAction]);
+
+  const createRealIncident = useCallback(
+    async (payload: {
+      title: string;
+      vector: string;
+      severity: IncidentRecord['severity'];
+      affectedPrincipals: number;
+      dataExposed: string[];
+    }) => {
+      const res = await runAction(() => api.createIncident({ ...payload, incidentKind: 'real' }), 'Incident Log Failed');
+      if (res) {
+        await refreshAll();
+        pushToast('Real Incident Logged', `${res.data.id} started with 6h / 72h tracking clocks`, 'crimson');
+      }
+    },
+    [refreshAll, pushToast, runAction]
+  );
+
+  const updateIncidentFiling = useCallback(
+    async (
+      incidentId: string,
+      payload: {
+        filingStatus: IncidentRecord['filingStatus'];
+        certInFilingRef?: string;
+        dpbiFilingRef?: string;
+        externalVerified?: boolean;
+      }
+    ) => {
+      const res = await runAction(() => api.updateIncidentFiling(incidentId, payload), 'Filing Update Failed');
+      if (res) {
+        await refreshAll();
+        pushToast('Filing Tracking Updated', res.message || 'Status updated.', 'emerald');
+      }
+    },
+    [refreshAll, pushToast, runAction]
+  );
+
+  const saveControlClaim = useCallback(
+    async (controlId: string, claim: string, status: ClaimStatus) => {
+      const res = await runAction(() => api.upsertClaim(controlId, claim, status), 'Claim Save Failed');
+      if (!res) throw new Error('Claim save failed');
+      await refreshAll();
+      pushToast('Claim Saved', `${controlId} organizational claim updated.`, 'emerald');
+      return res.data;
+    },
+    [refreshAll, pushToast, runAction]
+  );
+
+  const uploadControlEvidence = useCallback(
+    async (controlId: string, file: File, claim?: string, claimStatus?: ClaimStatus) => {
+      const res = await runAction(
+        () => api.uploadEvidence(controlId, file, claim, claimStatus),
+        'Evidence Upload Failed'
+      );
+      if (!res) throw new Error('Evidence upload failed');
+      await refreshAll();
+      const tone =
+        res.data.verificationStatus === 'contradicted'
+          ? 'crimson'
+          : res.data.verificationStatus === 'verified'
+          ? 'emerald'
+          : 'amber';
+      pushToast('Claim vs Proof Updated', res.message || `${controlId} validated.`, tone);
+      return res.data;
+    },
+    [refreshAll, pushToast, runAction]
+  );
+
+  const vendorRiskScore = useCallback((v: VendorRecord) => v.riskScore, []);
 
   const value: GovernanceContextValue = {
-    ...state,
+    authLoading,
+    isAuthenticated: Boolean(user),
+    user,
+    organization,
+    login,
+    register,
+    logout,
+    loading,
+    error,
+    refreshAll,
+    assets,
+    vendors,
+    drifts,
+    dsrs,
+    consents,
+    incidents,
+    controls,
+    claimProofControls,
+    flowNodes,
+    flowEdges,
+    history,
+    scanHistory,
+    auditLogs,
     metrics,
+    lastAuditStamp: metrics.lastAuditStamp,
     toasts,
     dismissToast,
     pushToast,
     remediateDrift,
     simulateDrift,
+    runDriftDetection,
     addAsset,
     toggleAssetProp,
+    addVendor,
     updateVendor,
-    advanceDsr,
+    addConsent,
     patchConsent,
+    addDsr,
+    advanceDsr,
+    addFlowNode,
+    addFlowEdge,
     toggleFlowEdge,
     toggleFlowNode,
     toggleIncidentCheck,
     triggerIncidentDrill,
-    markIncidentReported,
-    resetDemoState,
-    vendorRiskScore: computeVendorRisk,
+    createRealIncident,
+    updateIncidentFiling,
+    saveControlClaim,
+    uploadControlEvidence,
+    vendorRiskScore,
   };
 
   return <GovernanceContext.Provider value={value}>{children}</GovernanceContext.Provider>;
